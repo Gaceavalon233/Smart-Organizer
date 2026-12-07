@@ -101,3 +101,71 @@ config.execute(simulate=True, output=JSONL())
 - `send2trash` 是依赖之一 → 删除动作默认走回收站，可恢复
 - `execute(simulate=True)` 确实不移动文件（实测 sandbox 前后文件数一致）
 - `system_exclude_dirs` 默认只有 `.git` / `.svn` → Windows 系统目录、游戏目录**不自动保护**，必须自己配 `exclude_dirs`
+
+## 8. Output 协议：预览清单是怎么拿到的
+
+`organize.output.Output` 是一个 **Protocol**（不是基类），只要求实现四个方法：
+
+```python
+start(simulate, config_path, working_dir)
+msg(res, msg, sender, level="info")     # 所有动作都在这里报告
+confirm(res, msg, default, sender) -> bool
+end(success_count, error_count)
+```
+
+关键结论：**动作没有结构化返回值，只发一条人看的文本**。
+
+| 动作 | 发出的消息 |
+|---|---|
+| move | `Move to <绝对目标路径>` |
+| copy | `Copy to <绝对目标路径>` |
+| rename | `Renaming to <新文件名>`（只有名字，要拼回原目录） |
+| delete | `Deleting <路径>` |
+| trash | `Trash "<路径>"` |
+| 冲突 | sender 为 `conflict`，文本含 `Skipped.` 表示该文件被跳过 |
+
+所以 `core/output_recorder.py` 做的事就是：实现这 4 个方法 → 按 sender 名判断动作类型 →
+从消息文本里解析目标路径 → 转成 `PlannedAction`。
+
+`sender` 可能是动作实例、过滤器实例或字符串，用鸭子类型判断即可：
+
+```python
+name = getattr(sender, "action_config", None) or getattr(sender, "filter_config", None)
+label = name.name if name else str(sender)
+```
+
+## 9. ⚠️ 第二个坑：`Config.execute()` 会改变当前工作目录
+
+源码里 `execute()` 第一件事就是 `os.chdir(working_path)`，**执行完不会还原**。
+
+在 GUI 进程里这会导致所有相对路径错位（包括 PyInstaller 打出的资源路径），
+所以 `core/engine_api.py` 里统一用 try/finally 保存并还原 cwd：
+
+```python
+previous = Path.cwd()
+try:
+    config.execute(simulate=simulate, output=recorder)
+finally:
+    os.chdir(previous)
+```
+
+## 10. 过滤器字段速查（写 YAML 生成逻辑时看这里）
+
+```yaml
+# 名称：支持 startswith / contains / endswith / match(通配符)
+- name: {contains: [实验], case_sensitive: false}
+
+# 扩展名：不带点，写成列表
+- extension: [pdf, docx]
+```
+
+注意 `name.endswith` 比较的是**去掉扩展名后的主名**，不是完整文件名。
+
+## 11. 当前实现状态
+
+`core/` 的六个接口均已实现，`tests/` 下 22 个用例通过：
+
+```bash
+.venv/Scripts/python.exe -m pytest
+.venv/Scripts/python.exe examples/demo_end_to_end.py   # 端到端演示
+```

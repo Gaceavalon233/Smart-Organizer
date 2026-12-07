@@ -3,7 +3,7 @@
 > **给谁看**：成员 B / C / D / E
 > **代码位置**：`core/engine_api.py`（接口）、`core/models.py`（数据结构）
 > **分支**：`feature/engine`
-> **状态**：接口签名已冻结，函数体由成员 A 实现中
+> **状态**：接口签名已冻结；六个接口均已实现，22 个单元测试通过
 
 ---
 
@@ -322,9 +322,10 @@ for s in suggestions:
 
 3. **先模拟、后执行**：任何写磁盘的操作都必须先 `simulate_run`，用户确认后才能 `execute_run`。
 
-4. **接口目前是空实现（stub）**：函数体还是 `pass`，调用会返回 `None`。
-   在 A 通知"已实现"之前，**界面开发请先用 mock 数据**（自己造几个 `FileInfo` / `PlannedAction` 对象），
-   不然 `for x in None` 会直接崩。
+4. **接口已实现，不再是 stub**：六个接口都有真实实现，可以直接调用。
+   如果想脱离真实目录做界面调试，用 `examples/mock_data.py` 里的
+   `mock_files()` / `mock_actions()` / `mock_result()` / `mock_suggestions()`，
+   它们返回的对象类型和真实接口完全一致，换真调用时界面代码不用改。
 
 5. **提交规矩**：各自在自己的 `feature/xxx` 分支提交，完成后提 PR 给 A 审核合并到 `develop`。
    不要直接推 `main`。

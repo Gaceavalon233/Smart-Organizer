@@ -2,15 +2,65 @@
 
 设计原则：
     1. GUI 层只调用本文件的函数，不直接 import organize。
-    2. 所有函数先定签名，函数体可以是 pass；B/C/D/E 照此并行开发。
+    2. 接口签名已冻结，实现内部可改，签名不可改。
     3. 文件操作一律「先模拟、后执行」，禁止静默改动磁盘。
+
+实现说明：
+    organize 采用延迟导入（函数内部 import）。这样即使某个成员的环境
+    还没装 organize-tool，纯界面开发和单元测试也不会因为导入 core 而崩掉。
 
 作者：成员 A（引擎对接）
 """
 
+from __future__ import annotations
+
+import os
+import uuid
+from datetime import datetime
 from pathlib import Path
 
-from core.models import ExecutionResult, FileInfo, PlannedAction
+from core.models import ActionStatus, ExecutionResult, FileInfo, PlannedAction
+from core.output_recorder import EventRecorder
+from core.protected_dirs import get_protected_dirs as _detect_protected_dirs
+from core.rule_recommender import recommend_rules as _recommend_rules
+from core.scanner import scan_folder as _scan_folder
+
+_MISSING_DEPENDENCY_HINT = (
+    "未安装 organize-tool。请执行：\n"
+    "    pip install -r requirements.txt\n"
+    "（若下载缓慢，追加：-i https://pypi.tuna.tsinghua.edu.cn/simple）"
+)
+
+
+def _load_config(yaml_content: str):
+    """把 YAML 文本交给 organize 解析成 Config 对象。"""
+    try:
+        from organize import Config
+    except ImportError as exc:  # pragma: no cover - 取决于环境
+        raise RuntimeError(_MISSING_DEPENDENCY_HINT) from exc
+    return Config.from_string(yaml_content)
+
+
+def _run_engine(yaml_content: str, *, simulate: bool) -> EventRecorder:
+    """执行一次引擎，返回收集到的事件。
+
+    organize 的 Config.execute() 内部会 os.chdir 到工作目录，
+    这里执行完必须还原，否则会把整个 GUI 进程的当前目录改掉，
+    导致后续相对路径全部错位。
+    """
+    config = _load_config(yaml_content)
+    recorder = EventRecorder()
+
+    previous_cwd = Path.cwd()
+    try:
+        config.execute(simulate=simulate, output=recorder)
+    finally:
+        try:
+            os.chdir(previous_cwd)
+        except OSError:  # pragma: no cover - 原目录被删等极端情况
+            pass
+
+    return recorder
 
 
 def scan_folder(
@@ -29,8 +79,16 @@ def scan_folder(
 
     Returns:
         FileInfo 列表
+
+    Raises:
+        FileNotFoundError: 目录不存在
+        NotADirectoryError: 传入的是文件
     """
-    pass
+    return _scan_folder(
+        folder=folder,
+        recursive=recursive,
+        exclude_dirs=exclude_dirs,
+    )
 
 
 def validate_rule(yaml_content: str) -> tuple[bool, str]:
@@ -45,7 +103,17 @@ def validate_rule(yaml_content: str) -> tuple[bool, str]:
     Returns:
         (是否合法, 错误信息)——合法时错误信息为空字符串
     """
-    pass
+    if not yaml_content or not yaml_content.strip():
+        return False, "规则内容为空"
+
+    try:
+        _load_config(yaml_content)
+    except ImportError as exc:
+        return False, str(exc)
+    except Exception as exc:  # noqa: BLE001 - 校验函数必须吃掉所有异常
+        return False, f"{type(exc).__name__}: {exc}"
+
+    return True, ""
 
 
 def simulate_run(
@@ -62,8 +130,17 @@ def simulate_run(
 
     Returns:
         PlannedAction 列表，每条含源路径、目标路径、操作类型
+
+    Raises:
+        ValueError: 传入 simulate=False（模拟接口不允许真执行）
     """
-    pass
+    if simulate is not True:
+        raise ValueError(
+            "simulate_run 只做模拟；要真正执行请调用 execute_run()。"
+        )
+
+    recorder = _run_engine(yaml_content, simulate=True)
+    return recorder.actions
 
 
 def execute_run(yaml_content: str) -> ExecutionResult:
@@ -77,7 +154,32 @@ def execute_run(yaml_content: str) -> ExecutionResult:
     Returns:
         ExecutionResult，含成功/失败计数和完整日志，供成员 D 存历史
     """
-    pass
+    started_at = datetime.now()
+    recorder = _run_engine(yaml_content, simulate=False)
+    finished_at = datetime.now()
+
+    # 引擎按「文件」统计成败；这里把失败文件的动作标记出来，
+    # 让结果页能直观看出哪几条没成功。
+    error_paths = {str(p) for p in recorder.error_paths}
+    actions: list[PlannedAction] = []
+    for action in recorder.actions:
+        if str(action.source) in error_paths:
+            action.status = ActionStatus.FAILED
+            action.message = action.message or "执行失败，详见日志"
+        elif action.status is ActionStatus.PENDING:
+            action.status = ActionStatus.SUCCESS
+        actions.append(action)
+
+    return ExecutionResult(
+        task_id=uuid.uuid4().hex[:12],
+        started_at=started_at,
+        finished_at=finished_at,
+        total=recorder.success_count + recorder.error_count,
+        success_count=recorder.success_count,
+        failed_count=recorder.error_count,
+        actions=actions,
+        log=recorder.log_text(),
+    )
 
 
 def get_protected_dirs() -> list[str]:
@@ -89,7 +191,7 @@ def get_protected_dirs() -> list[str]:
     Returns:
         目录路径字符串列表
     """
-    pass
+    return _detect_protected_dirs()
 
 
 def recommend_rules(
@@ -115,4 +217,8 @@ def recommend_rules(
     Returns:
         候选规则 dict 列表
     """
-    pass
+    return _recommend_rules(
+        files=files,
+        min_support=min_support,
+        max_rules=max_rules,
+    )

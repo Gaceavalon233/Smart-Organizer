@@ -18,9 +18,12 @@ from core.models import (
     FileInfo,
     PlannedAction,
 )
+from core.protected_dirs import detect_details
+from core.rule_recommender import suggestion_to_yaml
+from core.scanner import categorize, summarize
 
 __all__ = [
-    # 接口
+    # 六个核心接口
     "scan_folder",
     "validate_rule",
     "simulate_run",
@@ -33,4 +36,9 @@ __all__ = [
     "ExecutionResult",
     "ActionType",
     "ActionStatus",
+    # 便利函数（界面用，非核心接口）
+    "summarize",
+    "categorize",
+    "detect_details",
+    "suggestion_to_yaml",
 ]
