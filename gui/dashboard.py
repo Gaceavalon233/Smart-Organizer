@@ -19,7 +19,7 @@ class Dashboard(QWidget):
             QWidget {
                 background-color: #111827;
                 color: #F9FAFB;
-                font-family: Microsoft YaHei;
+                font-family: "Microsoft YaHei", Arial;
             }
 
             QLabel#title {
@@ -46,6 +46,7 @@ class Dashboard(QWidget):
             QLabel#card_value {
                 font-size: 28px;
                 font-weight: bold;
+                color: #38BDF8;
             }
 
             QLabel#section_title {
@@ -74,25 +75,35 @@ class Dashboard(QWidget):
         main_layout.setContentsMargins(30, 25, 30, 25)
         main_layout.setSpacing(22)
 
-        # 页面标题
-        title = QLabel("欢迎使用 Smart Organizer")
+        # Page title / 页面标题
+        title = QLabel("欢迎使用 Smart Organizer | Welcome to Smart Organizer")
         title.setObjectName("title")
 
-        subtitle = QLabel("智能管理文件，让你的电脑更加整洁")
+        subtitle = QLabel(
+            "智能管理文件，让你的电脑更加整洁"
+            " | Organize your files and keep your computer tidy"
+        )
         subtitle.setObjectName("subtitle")
 
         main_layout.addWidget(title)
         main_layout.addWidget(subtitle)
 
-        # 统计卡片
+        # Statistics cards / 统计卡片
         cards_layout = QGridLayout()
         cards_layout.setSpacing(15)
 
         cards = [
-            ("文件总数", "1,286", "当前扫描文件"),
-            ("图片文件", "356", "JPG / PNG / GIF"),
-            ("文档文件", "428", "PDF / DOCX / TXT"),
-            ("视频文件", "86", "MP4 / MOV / AVI"),
+            ("文件总数 | Total Files", "1,286",
+             "当前扫描文件 | Scanned files"),
+
+            ("图片文件 | Images", "356",
+             "JPG / PNG / GIF"),
+
+            ("文档文件 | Documents", "428",
+             "PDF / DOCX / TXT"),
+
+            ("视频文件 | Videos", "86",
+             "MP4 / MOV / AVI"),
         ]
 
         for i, (name, value, description) in enumerate(cards):
@@ -101,26 +112,28 @@ class Dashboard(QWidget):
 
         main_layout.addLayout(cards_layout)
 
-        # 下方内容区域
+        # Bottom content area / 下方内容区域
         bottom_layout = QHBoxLayout()
         bottom_layout.setSpacing(15)
 
-        # 文件类型统计
+        # File type distribution / 文件类型分布
         type_card = QFrame()
         type_card.setObjectName("card")
 
         type_layout = QVBoxLayout(type_card)
         type_layout.setContentsMargins(20, 20, 20, 20)
+        type_layout.setSpacing(12)
 
-        type_title = QLabel("文件类型分布")
+        type_title = QLabel("文件类型分布 | File Type Distribution")
         type_title.setObjectName("section_title")
+
         type_layout.addWidget(type_title)
 
         file_types = [
-            ("图片", 356, 28),
-            ("文档", 428, 33),
-            ("视频", 86, 7),
-            ("其他", 416, 32),
+            ("图片 | Images", 356, 28),
+            ("文档 | Documents", 428, 33),
+            ("视频 | Videos", 86, 7),
+            ("其他 | Others", 416, 32),
         ]
 
         for name, count, percentage in file_types:
@@ -143,36 +156,46 @@ class Dashboard(QWidget):
 
         bottom_layout.addWidget(type_card, 1)
 
-        # 最近整理记录
+        # Recent organization history / 最近整理记录
         history_card = QFrame()
         history_card.setObjectName("card")
 
         history_layout = QVBoxLayout(history_card)
         history_layout.setContentsMargins(20, 20, 20, 20)
+        history_layout.setSpacing(12)
 
-        history_title = QLabel("最近整理记录")
+        history_title = QLabel("最近整理记录 | Recent Activity")
         history_title.setObjectName("section_title")
+
         history_layout.addWidget(history_title)
 
         records = [
-            ("下载文件夹整理", "今天 10:30", "完成"),
-            ("图片分类整理", "昨天 15:20", "完成"),
-            ("文档整理", "昨天 09:15", "完成"),
+            ("下载文件夹整理 | Downloads Organization",
+             "今天 10:30 | Today 10:30", "已完成 | Completed"),
+
+            ("图片分类整理 | Image Organization",
+             "昨天 15:20 | Yesterday 15:20", "已完成 | Completed"),
+
+            ("文档整理 | Document Organization",
+             "昨天 09:15 | Yesterday 09:15", "已完成 | Completed"),
         ]
 
         for name, time, status in records:
             record = QLabel(
-                f"{name}\n{time}                         {status}"
+                f"{name}\n{time}\n{status}"
             )
+
             record.setStyleSheet("""
                 QLabel {
                     color: #D1D5DB;
                     background-color: #273449;
                     border-radius: 8px;
                     padding: 12px;
-                    font-size: 13px;
+                    font-size: 12px;
                 }
             """)
+
+            record.setWordWrap(True)
             history_layout.addWidget(record)
 
         history_layout.addStretch()
@@ -192,12 +215,14 @@ class Dashboard(QWidget):
 
         title = QLabel(name)
         title.setObjectName("card_title")
+        title.setWordWrap(True)
 
         number = QLabel(value)
         number.setObjectName("card_value")
 
         desc = QLabel(description)
         desc.setObjectName("subtitle")
+        desc.setWordWrap(True)
 
         layout.addWidget(title)
         layout.addWidget(number)
