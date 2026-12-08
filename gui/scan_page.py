@@ -60,7 +60,13 @@ class ScanPage(QWidget):
     #: 扫描完成信号，携带 list[FileInfo]，供主窗口刷新首页统计
     scan_finished = Signal(list)
 
-    _COLUMNS = ["文件名", "类型", "大小", "修改时间", "所在目录"]
+    _COLUMNS = [
+    "文件名 | File Name",
+    "文件类型 | Type",
+    "文件大小 | Size",
+    "修改时间 | Modified",
+    "所在目录 | Location",
+    ]   
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -158,10 +164,10 @@ class ScanPage(QWidget):
         # 目录选择
         dir_row = QHBoxLayout()
         self.dir_edit = QLineEdit()
-        self.dir_edit.setPlaceholderText("选择要扫描的文件夹...")
+        self.dir_edit.setPlaceholderText("选择文件夹 | Select Folder")
         self.dir_edit.setClearButtonEnabled(True)
 
-        browse_btn = QPushButton("浏览...")
+        browse_btn = QPushButton("浏览 | Browse")
         browse_btn.clicked.connect(self._choose_dir)
 
         dir_row.addWidget(self.dir_edit, 1)
@@ -170,10 +176,14 @@ class ScanPage(QWidget):
 
         # 扫描控制
         ctrl_row = QHBoxLayout()
-        self.recursive_check = QCheckBox("递归子文件夹")
+        self.recursive_check = QCheckBox(
+    "扫描子文件夹 | Include Subfolders"
+)
         self.recursive_check.setChecked(True)
 
-        self.scan_btn = QPushButton("开始扫描")
+        self.scan_btn = QPushButton(
+    "开始扫描 | Start Scan"
+)
         self.scan_btn.setObjectName("primary")
         self.scan_btn.clicked.connect(self._start_scan)
 
@@ -183,7 +193,9 @@ class ScanPage(QWidget):
         layout.addLayout(ctrl_row)
 
         # 状态提示
-        self.status_label = QLabel("请选择目录后点击「开始扫描」")
+        self.status_label = QLabel(
+    "请选择目录 | Please select a folder"
+)
         self.status_label.setObjectName("status")
         layout.addWidget(self.status_label)
 
@@ -226,7 +238,9 @@ class ScanPage(QWidget):
 
         self.table.setRowCount(0)
         self.scan_btn.setEnabled(False)
-        self.status_label.setText("正在扫描...")
+        self.status_label.setText(
+    "正在扫描 | Scanning..."
+)
 
         self._thread = ScanThread(
             Path(folder), self.recursive_check.isChecked(), self
@@ -267,11 +281,15 @@ class ScanPage(QWidget):
             ):
                 self.table.setItem(row, col, item)
 
-        self.status_label.setText(f"扫描完成：共 {len(files)} 个文件")
+        self.status_label.setText(
+    f"扫描完成 | Scan Complete：共 {len(files)} 个文件 | Files Found"
+)
         self.scan_finished.emit(files)
 
     def _on_failed(self, message: str) -> None:
-        self.status_label.setText(f"扫描失败：{message}")
+        self.status_label.setText(
+    f"扫描失败 | Scan Failed：{message}"
+)
 
     def _on_finished(self) -> None:
         self.scan_btn.setEnabled(True)

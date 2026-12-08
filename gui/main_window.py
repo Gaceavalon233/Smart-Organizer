@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
 from gui.dashboard import Dashboard
 from gui.scan_page import ScanPage
 
-from gui.dashboard import Dashboard
 
 
 class MainWindow(QMainWindow):
@@ -95,7 +94,7 @@ class MainWindow(QMainWindow):
 
             self._nav_group.addButton(button, index)
             button.clicked.connect(
-                lambda checked=False, i=page_index:
+                lambda checked=False, i=index:
                 self.pages.setCurrentIndex(i)
             )
             layout.addWidget(button)
