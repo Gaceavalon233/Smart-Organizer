@@ -1,9 +1,4 @@
-"""主窗口（成员 B 负责）。
-
-- 左侧导航栏（QButtonGroup + setCheckable 实现互斥选中态）+ 右侧 QStackedWidget 页面容器
-- 暴露 register_page(index, widget) 供成员 C/D/E 挂载自己的页面，无需改本文件
-- 内置首页仪表盘（索引 0）与文件扫描页（索引 1），均属成员 B 职责
-"""
+]
 import sys
 
 from PySide6.QtCore import Qt

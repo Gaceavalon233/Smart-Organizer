@@ -114,15 +114,11 @@ class Dashboard(QWidget):
 
         title = QLabel("欢迎使用 Smart Organizer | Welcome")
         title.setObjectName("title")
-
-        subtitle = QLabel(
-            "智能管理文件，让你的电脑更加整洁"
-            " | Organize your files, keep your computer tidy"
-        )
-        subtitle.setObjectName("subtitle")
+       
+        
 
         main.addWidget(title)
-        main.addWidget(subtitle)
+       
 
         # Statistics cards / 统计卡片
         cards_layout = QGridLayout()
