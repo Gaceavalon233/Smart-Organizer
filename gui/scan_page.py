@@ -1,8 +1,4 @@
-"""文件扫描页（成员 B 负责）。
 
-调用 core.scan_folder 获取文件列表。扫描可能耗时，必须放到后台线程（QThread），
-否则主界面会卡死（接口说明 4.1 明确要求）。结果通过信号回传主线程渲染。
-"""
 from __future__ import annotations
 
 from pathlib import Path

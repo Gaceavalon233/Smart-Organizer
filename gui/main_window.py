@@ -19,12 +19,9 @@ from PySide6.QtWidgets import (
     QButtonGroup,
 )
 
-<<<<<<< Updated upstream
-=======
 from gui.dashboard import Dashboard
 from gui.scan_page import ScanPage
 
->>>>>>> Stashed changes
 
 class MainWindow(QMainWindow):
     #: 页面名称与索引对应关系，供成员 C/D/E 引用（如 MainWindow.PAGE_NAMES.index("规则管理 | Rules")）
@@ -85,42 +82,13 @@ class MainWindow(QMainWindow):
         layout.setSpacing(6)
 
         title = QLabel("Smart Organizer")
-<<<<<<< Updated upstream
-        title.setStyleSheet("font-size: 20px; font-weight: bold;")
-        sidebar_layout.addWidget(title)
-=======
         title.setObjectName("app_title")
         layout.addWidget(title)
         layout.addSpacing(16)
->>>>>>> Stashed changes
 
         self._nav_group = QButtonGroup(self)
         self._nav_group.setExclusive(True)
 
-<<<<<<< Updated upstream
-        page_names = [
-            "首页 | Dashboard",
-            "文件扫描 | File Scan",
-            "规则管理 | Rules",
-            "整理预览 | Preview",
-            "历史记录 | History",
-        ]
-
-        for name in page_names:
-            button = QPushButton(name)
-            button.setMinimumHeight(45)
-
-            page = QWidget()
-            page_layout = QVBoxLayout(page)
-
-            label = QLabel(name)
-            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            label.setStyleSheet("font-size: 26px;")
-
-            page_layout.addWidget(label)
-
-            index = self.pages.addWidget(page)
-=======
         for index, name in enumerate(self.PAGE_NAMES):
             button = QPushButton(name)
             button.setObjectName("nav_button")
@@ -129,7 +97,6 @@ class MainWindow(QMainWindow):
             button.setCursor(Qt.CursorShape.PointingHandCursor)
 
             self._nav_group.addButton(button, index)
->>>>>>> Stashed changes
             button.clicked.connect(
                 lambda checked=False, i=index: self.pages.setCurrentIndex(i)
             )
@@ -150,10 +117,6 @@ class MainWindow(QMainWindow):
             self.pages.removeWidget(old)
         self.pages.insertWidget(index, widget)
 
-<<<<<<< Updated upstream
-        # 原来的浅色样式
-        self.setStyleSheet("""
-=======
         # removeWidget/insertWidget 会改变 currentIndex，这里恢复当前页
         if current is old:
             self.pages.setCurrentWidget(widget)
@@ -184,7 +147,6 @@ class MainWindow(QMainWindow):
         # 注意：不写带 background-color 的裸 QWidget 选择器，否则会命中所有
         # QLabel 画出深色矩形（见评审 R2）。
         return """
->>>>>>> Stashed changes
             QMainWindow {
                 background-color: #f5f6fa;
             }
@@ -193,11 +155,7 @@ class MainWindow(QMainWindow):
                 font-family: "Microsoft YaHei", Arial;
                 font-size: 14px;
             }
-<<<<<<< Updated upstream
-            QPushButton {
-=======
             QWidget#sidebar {
->>>>>>> Stashed changes
                 background-color: #ffffff;
                 border-right: 1px solid #e5e9f2;
             }
@@ -216,13 +174,8 @@ class MainWindow(QMainWindow):
                 padding-left: 14px;
                 font-size: 14px;
             }
-<<<<<<< Updated upstream
-            QPushButton:hover {
-                background-color: #e5e9f2;
-=======
             QPushButton#nav_button:hover {
                 background-color: #eef2f8;
->>>>>>> Stashed changes
             }
             QPushButton#nav_button:checked {
                 background-color: #e8f1fd;

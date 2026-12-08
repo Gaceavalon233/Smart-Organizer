@@ -1,9 +1,4 @@
-"""首页仪表盘（成员 B 负责）。
 
-只调用 core 暴露的便利函数，不直接 import organize。
-统计数字来自 core.scan_folder 的扫描结果，通过 update_stats() 动态渲染，
-不再使用硬编码字符串。
-"""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
@@ -36,12 +31,6 @@ class Dashboard(QWidget):
         # QWidget 子类默认不绘制样式表背景，必须显式打开（修复背景色不生效的缺陷）
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
-<<<<<<< Updated upstream
-        self.setStyleSheet("""
-            QWidget {
-                background-color: #111827;
-                color: #F9FAFB;
-=======
         # 动态更新的控件引用
         self._card_values: dict[str, QLabel] = {}
         self._type_layout: QVBoxLayout | None = None
@@ -64,7 +53,6 @@ class Dashboard(QWidget):
             QLabel {
                 background: transparent;
                 color: #252a34;
->>>>>>> Stashed changes
                 font-family: "Microsoft YaHei", Arial;
             }
             QLabel#title {
@@ -75,17 +63,9 @@ class Dashboard(QWidget):
                 color: #9CA3AF;
                 font-size: 13px;
             }
-<<<<<<< Updated upstream
-
-            QFrame#card {
-                background-color: #1F2937;
-                border: 1px solid #374151;
-                border-radius: 12px;
-=======
             QLabel#section_title {
                 font-size: 16px;
                 font-weight: bold;
->>>>>>> Stashed changes
             }
             QLabel#card_title {
                 color: #9CA3AF;
@@ -132,17 +112,7 @@ class Dashboard(QWidget):
         main.setContentsMargins(28, 24, 28, 24)
         main.setSpacing(18)
 
-<<<<<<< Updated upstream
-    def init_ui(self):
-        main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(30, 25, 30, 25)
-        main_layout.setSpacing(22)
-
-        # Page title / 页面标题
-        title = QLabel("欢迎使用 Smart Organizer | Welcome to Smart Organizer")
-=======
         title = QLabel("欢迎使用 Smart Organizer | Welcome")
->>>>>>> Stashed changes
         title.setObjectName("title")
 
         subtitle = QLabel(
@@ -165,75 +135,17 @@ class Dashboard(QWidget):
 
         main.addLayout(cards_layout)
 
-<<<<<<< Updated upstream
-            ("文档文件 | Documents", "428",
-             "PDF / DOCX / TXT"),
-
-            ("视频文件 | Videos", "86",
-             "MP4 / MOV / AVI"),
-        ]
-
-        for i, (name, value, description) in enumerate(cards):
-            card = self.create_card(name, value, description)
-            cards_layout.addWidget(card, 0, i)
-
-        main_layout.addLayout(cards_layout)
-
-        # Bottom content area / 下方内容区域
-        bottom_layout = QHBoxLayout()
-        bottom_layout.setSpacing(15)
-=======
         # 下方两栏：类型分布 + 最近整理记录
         bottom = QHBoxLayout()
         bottom.setSpacing(14)
->>>>>>> Stashed changes
 
         # File type distribution / 文件类型分布
         type_card = QFrame()
         type_card.setObjectName("card")
-<<<<<<< Updated upstream
-
-        type_layout = QVBoxLayout(type_card)
-        type_layout.setContentsMargins(20, 20, 20, 20)
-        type_layout.setSpacing(12)
-
-        type_title = QLabel("文件类型分布 | File Type Distribution")
-        type_title.setObjectName("section_title")
-
-        type_layout.addWidget(type_title)
-
-        file_types = [
-            ("图片 | Images", 356, 28),
-            ("文档 | Documents", 428, 33),
-            ("视频 | Videos", 86, 7),
-            ("其他 | Others", 416, 32),
-        ]
-
-        for name, count, percentage in file_types:
-            row = QHBoxLayout()
-
-            label = QLabel(name)
-            number = QLabel(str(count))
-
-            row.addWidget(label)
-            row.addStretch()
-            row.addWidget(number)
-
-            progress = QProgressBar()
-            progress.setRange(0, 100)
-            progress.setValue(percentage)
-            progress.setTextVisible(False)
-
-            type_layout.addLayout(row)
-            type_layout.addWidget(progress)
-
-        bottom_layout.addWidget(type_card, 1)
-=======
         self._type_layout = QVBoxLayout(type_card)
         self._type_layout.setContentsMargins(18, 16, 18, 16)
         self._type_layout.setSpacing(10)
         bottom.addWidget(type_card, 1)
->>>>>>> Stashed changes
 
         # Recent organization history / 最近整理记录
         history_card = QFrame()
@@ -246,52 +158,15 @@ class Dashboard(QWidget):
         history_title.setObjectName("section_title")
         history_layout.addWidget(history_title)
 
-<<<<<<< Updated upstream
-        records = [
-            ("下载文件夹整理 | Downloads Organization",
-             "今天 10:30 | Today 10:30", "已完成 | Completed"),
-
-            ("图片分类整理 | Image Organization",
-             "昨天 15:20 | Yesterday 15:20", "已完成 | Completed"),
-
-            ("文档整理 | Document Organization",
-             "昨天 09:15 | Yesterday 09:15", "已完成 | Completed"),
-        ]
-=======
         self._history_rows = QVBoxLayout()
         self._history_rows.setSpacing(8)
         history_layout.addLayout(self._history_rows)
->>>>>>> Stashed changes
 
         bottom.addWidget(history_card, 1)
         main.addLayout(bottom, 1)
         main.addStretch()
 
-<<<<<<< Updated upstream
-            record.setStyleSheet("""
-                QLabel {
-                    color: #D1D5DB;
-                    background-color: #273449;
-                    border-radius: 8px;
-                    padding: 12px;
-                    font-size: 12px;
-                }
-            """)
-
-            record.setWordWrap(True)
-            history_layout.addWidget(record)
-
-        history_layout.addStretch()
-
-        bottom_layout.addWidget(history_card, 1)
-
-        main_layout.addLayout(bottom_layout)
-        main_layout.addStretch()
-
-    def create_card(self, name, value, description):
-=======
     def _make_card(self, name: str, desc: str) -> tuple[QFrame, QLabel]:
->>>>>>> Stashed changes
         card = QFrame()
         card.setObjectName("card")
 
