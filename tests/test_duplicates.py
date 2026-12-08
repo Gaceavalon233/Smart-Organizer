@@ -106,3 +106,31 @@ def test_delete_reports_missing_file(tree):
     assert deleted == 1
     assert len(errors) == 1
     assert "not_here.txt" in errors[0]
+
+
+def test_empty_files_skipped_by_default(tree):
+    """默认跳过空文件：几十个 0 字节文件刷屏重复列表没有价值。"""
+    (tree / "e1.txt").write_bytes(b"")
+    (tree / "e2.txt").write_bytes(b"")
+
+    groups = find_duplicates(
+        [_info(p) for p in tree.glob("*.txt")], protected_dirs=[]
+    )
+    names = {Path(f["path"]).name for g in groups for f in g["files"]}
+    assert names == {"a.txt", "b.txt"}  # 不含两个空文件
+
+
+def test_empty_files_included_when_min_size_zero(tree):
+    """min_size=0 时空文件也参与检测。"""
+    (tree / "e1.txt").write_bytes(b"")
+    (tree / "e2.txt").write_bytes(b"")
+
+    groups = find_duplicates(
+        [_info(p) for p in tree.glob("*.txt")],
+        protected_dirs=[],
+        min_size=0,
+    )
+    empty_group = [g for g in groups if g["size"] == 0]
+    assert len(empty_group) == 1
+    names = {Path(f["path"]).name for f in empty_group[0]["files"]}
+    assert names == {"e1.txt", "e2.txt"}

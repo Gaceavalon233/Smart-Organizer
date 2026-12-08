@@ -46,7 +46,8 @@ class DbManager:
 
     def _conn(self) -> sqlite3.Connection:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(self.db_path))
+        # timeout：另一个线程还在写时等待 5 秒，而不是立刻报 database is locked
+        conn = sqlite3.connect(str(self.db_path), timeout=5.0)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         return conn
@@ -223,22 +224,71 @@ class DbManager:
         finally:
             conn.close()
 
-    def get_history(self, limit: int = 50, offset: int = 0) -> list[dict]:
-        """最近的执行历史（不含 log 全文，明细看 get_history_detail）。"""
+    def get_history(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        rule_id: int | None = None,
+    ) -> list[dict]:
+        """最近的执行历史（不含 log 全文，明细看 get_history_detail）。
+
+        Args:
+            rule_id: 只查某条规则的历史（历史页按规则筛选时用）；None 查全部
+        """
+        sql = (
+            "SELECT h.id, h.task_id, h.rule_id,"
+            " COALESCE(h.rule_name, r.name) AS rule_name,"
+            " h.started_at, h.finished_at, h.total,"
+            " h.success_count, h.failed_count"
+            " FROM history h LEFT JOIN rules r ON r.id = h.rule_id"
+        )
+        params: list[object] = []
+        if rule_id is not None:
+            sql += " WHERE h.rule_id = ?"
+            params.append(rule_id)
+        sql += " ORDER BY h.id DESC LIMIT ? OFFSET ?"
+        params.extend([limit, offset])
+
         conn = self._conn()
         try:
-            rows = conn.execute(
-                "SELECT h.id, h.task_id, h.rule_id,"
-                " COALESCE(h.rule_name, r.name) AS rule_name,"
-                " h.started_at, h.finished_at, h.total,"
-                " h.success_count, h.failed_count"
-                " FROM history h LEFT JOIN rules r ON r.id = h.rule_id"
-                " ORDER BY h.id DESC LIMIT ? OFFSET ?",
-                (limit, offset),
-            ).fetchall()
+            rows = conn.execute(sql, params).fetchall()
             return [dict(row) for row in rows]
         finally:
             conn.close()
+
+    def find_history_by_task_id(self, task_id: str) -> int | None:
+        """按执行任务的唯一标识查历史 id（幂等保存用）。"""
+        conn = self._conn()
+        try:
+            row = conn.execute(
+                "SELECT id FROM history WHERE task_id = ?", (task_id,)
+            ).fetchone()
+            return int(row["id"]) if row else None
+        finally:
+            conn.close()
+
+    def get_history_trend(self, days: int = 7) -> list[dict]:
+        """按天汇总执行情况，供首页统计图表用。
+
+        Returns:
+            [{"date": "2026-12-08", "executions": 3,
+              "success": 12, "failed": 1}, ...]
+            按日期升序（画折线图直接可用），最多最近 days 天。
+        """
+        conn = self._conn()
+        try:
+            rows = conn.execute(
+                "SELECT strftime('%Y-%m-%d', started_at) AS date,"
+                " COUNT(*) AS executions,"
+                " COALESCE(SUM(success_count), 0) AS success,"
+                " COALESCE(SUM(failed_count), 0) AS failed"
+                " FROM history"
+                " GROUP BY date ORDER BY date DESC LIMIT ?",
+                (days,),
+            ).fetchall()
+        finally:
+            conn.close()
+        return [dict(row) for row in reversed(rows)]
 
     def get_history_detail(self, history_id: int) -> dict | None:
         """单条执行历史，含 log 全文。"""

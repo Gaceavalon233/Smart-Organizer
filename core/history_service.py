@@ -8,10 +8,11 @@
 
 接口（与团队方案文档的接口表完全一致，全部返回纯 dict）：
     save_execution(result, rule_id=None, rule_name="") -> int
-    get_history(limit: int = 50) -> list[dict]
+    get_history(limit: int = 50, offset: int = 0, rule_id=None) -> list[dict]
     get_history_detail(history_id) -> dict | None
     get_operation_logs(history_id) -> list[dict]
     get_dashboard_stats() -> dict
+    get_history_trend(days=7) -> list[dict]
     delete_history(history_id) -> bool
 
 作者：成员 D（数据库 + 特色功能）
@@ -19,6 +20,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import uuid
 from datetime import datetime
 
@@ -140,34 +142,53 @@ def save_execution(
         - 只保存正式执行结果，模拟预览不要调用本函数（对应团队约定
           「历史记录保存实际执行结果，模拟预览不要记成已经完成的操作」）；
         - actions 如实保存：status 为 PENDING 的条目也照存，正常执行
-          结束的 actions 不应出现 PENDING。
+          结束的 actions 不应出现 PENDING；
+        - 幂等：同一个 task_id 重复保存不会产生两条记录，直接返回
+          已存在的 history_id（执行页重试时安全）。
     """
     data = _normalize(result)
     manager = db or get_db()
-    history_id = manager.add_history(
-        task_id=data["task_id"],
-        rule_id=rule_id,
-        rule_name=rule_name or None,
-        started_at=_iso(data["started_at"]),
-        finished_at=_iso(data["finished_at"]),
-        total=data["total"],
-        success_count=data["success_count"],
-        failed_count=data["failed_count"],
-        log=data["log"],
-    )
+    try:
+        history_id = manager.add_history(
+            task_id=data["task_id"],
+            rule_id=rule_id,
+            rule_name=rule_name or None,
+            started_at=_iso(data["started_at"]),
+            finished_at=_iso(data["finished_at"]),
+            total=data["total"],
+            success_count=data["success_count"],
+            failed_count=data["failed_count"],
+            log=data["log"],
+        )
+    except sqlite3.IntegrityError:
+        # task_id 撞 UNIQUE：说明这次执行已经存过了，返回已有记录
+        existing = manager.find_history_by_task_id(data["task_id"])
+        if existing is None:
+            raise  # 其他约束错误，照常抛出
+        return existing
     if data["items"]:
         manager.add_history_items(history_id, data["items"])
     return history_id
 
 
-def get_history(limit: int = 50, db: DbManager | None = None) -> list[dict]:
+def get_history(
+    limit: int = 50,
+    offset: int = 0,
+    rule_id: int | None = None,
+    db: DbManager | None = None,
+) -> list[dict]:
     """最近的执行历史，按时间倒序。
 
     每条含：id / task_id / rule_id / rule_name / started_at / finished_at
     / total / success_count / failed_count（不含 log 全文）。
+
+    Args:
+        limit: 最多返回条数
+        offset: 分页偏移（历史页翻页用）
+        rule_id: 只查某条规则的历史（历史页按规则筛选时用）
     """
     manager = db or get_db()
-    return manager.get_history(limit=limit)
+    return manager.get_history(limit=limit, offset=offset, rule_id=rule_id)
 
 
 def get_history_detail(history_id: int, db: DbManager | None = None) -> dict | None:
@@ -190,6 +211,17 @@ def get_dashboard_stats(db: DbManager | None = None) -> dict:
     """首页统计数据：执行次数、累计成功/失败、最近执行时间、最近 5 条记录。"""
     manager = db or get_db()
     return manager.get_dashboard_stats()
+
+
+def get_history_trend(days: int = 7, db: DbManager | None = None) -> list[dict]:
+    """按天汇总执行情况，供首页统计图表（折线图）使用。
+
+    Returns:
+        [{"date": "2026-12-08", "executions": 3, "success": 12, "failed": 1}, ...]
+        按日期升序，直接可画图。
+    """
+    manager = db or get_db()
+    return manager.get_history_trend(days=days)
 
 
 def delete_history(history_id: int, db: DbManager | None = None) -> bool:

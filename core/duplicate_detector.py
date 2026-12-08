@@ -80,6 +80,7 @@ def _is_protected(path: Path, protected: Iterable[str]) -> bool:
 def find_duplicates(
     files: list[FileInfo],
     protected_dirs: list[str] | None = None,
+    min_size: int = 1,
     on_progress: Callable[[int, int], None] | None = None,
 ) -> list[dict]:
     """用 SHA-256 找出内容相同的文件组。纯只读，不删除任何文件。
@@ -88,6 +89,9 @@ def find_duplicates(
         files: scan_folder 的返回值（FileInfo 列表）
         protected_dirs: 额外的排除目录；不传时自动使用
             get_protected_dirs() 返回的游戏 / 应用 / 系统保护名单
+        min_size: 小于该字节数的文件不参与检测。默认 1，即跳过空文件
+            （几十个 0 字节空文件会刷屏重复列表，没有整理价值）；
+            传 0 则空文件也参与
         on_progress: 进度回调 (已哈希文件数, 需哈希文件总数)，供界面进度条
 
     Returns:
@@ -101,6 +105,8 @@ def find_duplicates(
     # 第一步：按大小预分组——大小唯一的文件不可能有重复，省掉哈希
     by_size: dict[int, list[FileInfo]] = defaultdict(list)
     for info in files:
+        if info.size < min_size:
+            continue  # 空文件 / 过小文件不参与
         if _is_protected(info.path, protected):
             continue
         try:

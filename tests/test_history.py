@@ -4,6 +4,8 @@
 以及首页统计数据接口。
 """
 
+from datetime import datetime, timedelta
+
 import pytest
 
 from core.history_service import (
@@ -11,11 +13,27 @@ from core.history_service import (
     get_dashboard_stats,
     get_history,
     get_history_detail,
+    get_history_trend,
     get_operation_logs,
     save_execution,
 )
+from core.models import ExecutionResult
 from database.db_manager import DbManager
 from examples.mock_data import mock_result
+
+
+def make_result(task_id: str, started_at: datetime) -> ExecutionResult:
+    """造一条简单的执行结果（actions 为空也合法）。"""
+    return ExecutionResult(
+        task_id=task_id,
+        started_at=started_at,
+        finished_at=started_at + timedelta(seconds=5),
+        total=3,
+        success_count=2,
+        failed_count=1,
+        actions=[],
+        log="",
+    )
 
 
 @pytest.fixture()
@@ -154,3 +172,53 @@ def test_dashboard_stats(db):
     assert stats["total_failed"] == 1
     assert stats["last_execution"] is not None
     assert len(stats["recent"]) == 1
+
+
+def test_save_execution_is_idempotent(db):
+    """同一个 task_id 重复保存不会产生两条记录（执行页重试安全）。"""
+    first = save_execution(mock_result(), db=db)
+    second = save_execution(mock_result(), db=db)
+
+    assert first == second
+    assert len(get_history(db=db)) == 1
+
+
+def test_history_filter_by_rule(db):
+    """历史页按规则筛选。"""
+    rule_a = db.create_rule("规则A", "rules: []")
+    rule_b = db.create_rule("规则B", "rules: []")
+
+    save_execution(
+        make_result("task-a", datetime(2026, 12, 8, 10, 0)), rule_id=rule_a, db=db
+    )
+    save_execution(
+        make_result("task-b", datetime(2026, 12, 8, 11, 0)), rule_id=rule_b, db=db
+    )
+
+    only_a = get_history(rule_id=rule_a, db=db)
+    assert len(only_a) == 1
+    assert only_a[0]["rule_name"] == "规则A"
+    assert only_a[0]["task_id"] == "task-a"
+
+    assert len(get_history(db=db)) == 2
+
+
+def test_history_trend(db):
+    """统计图表数据：按天汇总、升序返回。"""
+    save_execution(
+        make_result("task-1", datetime(2026, 12, 1, 10, 0)), db=db
+    )
+    save_execution(
+        make_result("task-2", datetime(2026, 12, 3, 10, 0)), db=db
+    )
+    save_execution(
+        make_result("task-3", datetime(2026, 12, 3, 11, 0)), db=db
+    )
+
+    trend = get_history_trend(days=7, db=db)
+    assert len(trend) == 2  # 两天有执行
+    assert trend[0]["date"] == "2026-12-01"
+    assert trend[0]["executions"] == 1
+    assert trend[1]["date"] == "2026-12-03"
+    assert trend[1]["executions"] == 2
+    assert trend[1]["success"] == 4  # 2 次 × 每次成功 2
