@@ -1,0 +1,284 @@
+"""文件扫描页（成员 B 负责）。
+
+调用 core.scan_folder 获取文件列表。扫描可能耗时，必须放到后台线程（QThread），
+否则主界面会卡死（接口说明 4.1 明确要求）。结果通过信号回传主线程渲染。
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtWidgets import (
+    QWidget,
+    QVBoxLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QCheckBox,
+    QFileDialog,
+    QTableWidget,
+    QTableWidgetItem,
+    QAbstractItemView,
+    QHeaderView,
+)
+
+from core import scan_folder
+from core.models import FileInfo
+
+
+def format_size(num_bytes: int) -> str:
+    """字节数 → 人类可读字符串（B/KB/MB/GB/TB）。"""
+    value = float(num_bytes)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if value < 1024 or unit == "TB":
+            if unit == "B":
+                return f"{int(value)} B"
+            return f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{num_bytes} B"
+
+
+class ScanThread(QThread):
+    """后台扫描线程：run() 里调 scan_folder，结果经信号回传。"""
+
+    result_ready = Signal(list)  # list[FileInfo]
+    failed = Signal(str)
+
+    def __init__(self, folder: Path, recursive: bool, parent=None):
+        super().__init__(parent)
+        self._folder = folder
+        self._recursive = recursive
+
+    def run(self) -> None:
+        try:
+            files = scan_folder(self._folder, recursive=self._recursive)
+            self.result_ready.emit(files)
+        except Exception as exc:  # noqa: BLE001 - 线程内兜底，回传错误信息
+            self.failed.emit(str(exc))
+
+
+class ScanPage(QWidget):
+    """文件扫描页：选目录 → 扫描 → 表格展示结果。"""
+
+    #: 扫描完成信号，携带 list[FileInfo]，供主窗口刷新首页统计
+    scan_finished = Signal(list)
+
+    _COLUMNS = ["文件名", "类型", "大小", "修改时间", "所在目录"]
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setObjectName("scan_page")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+
+        self._thread: ScanThread | None = None
+
+        self.setStyleSheet(self._style())
+        self._init_ui()
+
+    @staticmethod
+    def _style() -> str:
+        return """
+            ScanPage {
+                background-color: #f5f6fa;
+            }
+            QLabel {
+                background: transparent;
+                color: #252a34;
+                font-family: "Microsoft YaHei", Arial;
+            }
+            QLabel#page_title {
+                font-size: 22px;
+                font-weight: bold;
+            }
+            QLabel#status {
+                color: #7f8795;
+                font-size: 13px;
+            }
+            QLineEdit {
+                background-color: #ffffff;
+                border: 1px solid #d9dee8;
+                border-radius: 6px;
+                padding: 6px 10px;
+                font-size: 14px;
+                color: #252a34;
+            }
+            QPushButton {
+                background-color: #ffffff;
+                border: 1px solid #d9dee8;
+                border-radius: 6px;
+                padding: 6px 14px;
+                font-size: 14px;
+                color: #252a34;
+            }
+            QPushButton:hover {
+                background-color: #eef2f8;
+            }
+            QPushButton#primary {
+                background-color: #3498db;
+                border: none;
+                color: #ffffff;
+                font-weight: bold;
+            }
+            QPushButton#primary:hover {
+                background-color: #2f86c4;
+            }
+            QPushButton#primary:disabled {
+                background-color: #a8cce8;
+            }
+            QCheckBox {
+                font-size: 14px;
+                color: #252a34;
+                background: transparent;
+            }
+            QTableWidget {
+                background-color: #ffffff;
+                alternate-background-color: #fafbfd;
+                border: 1px solid #e5e9f2;
+                border-radius: 6px;
+                gridline-color: #eef1f6;
+                font-size: 13px;
+                color: #252a34;
+            }
+            QHeaderView::section {
+                background-color: #f5f6fa;
+                color: #7f8795;
+                border: none;
+                border-bottom: 1px solid #e5e9f2;
+                padding: 6px 8px;
+                font-size: 13px;
+            }
+        """
+
+    def _init_ui(self) -> None:
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setSpacing(12)
+
+        title = QLabel("文件扫描 | File Scan")
+        title.setObjectName("page_title")
+        layout.addWidget(title)
+
+        # 目录选择
+        dir_row = QHBoxLayout()
+        self.dir_edit = QLineEdit()
+        self.dir_edit.setPlaceholderText("选择要扫描的文件夹...")
+        self.dir_edit.setClearButtonEnabled(True)
+
+        browse_btn = QPushButton("浏览...")
+        browse_btn.clicked.connect(self._choose_dir)
+
+        dir_row.addWidget(self.dir_edit, 1)
+        dir_row.addWidget(browse_btn)
+        layout.addLayout(dir_row)
+
+        # 扫描控制
+        ctrl_row = QHBoxLayout()
+        self.recursive_check = QCheckBox("递归子文件夹")
+        self.recursive_check.setChecked(True)
+
+        self.scan_btn = QPushButton("开始扫描")
+        self.scan_btn.setObjectName("primary")
+        self.scan_btn.clicked.connect(self._start_scan)
+
+        ctrl_row.addWidget(self.recursive_check)
+        ctrl_row.addStretch()
+        ctrl_row.addWidget(self.scan_btn)
+        layout.addLayout(ctrl_row)
+
+        # 状态提示
+        self.status_label = QLabel("请选择目录后点击「开始扫描」")
+        self.status_label.setObjectName("status")
+        layout.addWidget(self.status_label)
+
+        # 结果表格
+        self.table = QTableWidget(0, len(self._COLUMNS))
+        self.table.setHorizontalHeaderLabels(self._COLUMNS)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows
+        )
+        self.table.setAlternatingRowColors(True)
+        self.table.verticalHeader().setVisible(False)
+
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        for col in (1, 2, 3):
+            header.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+
+        layout.addWidget(self.table, 1)
+
+    # ------------------------------------------------------------------ #
+    # 交互
+    # ------------------------------------------------------------------ #
+    def _choose_dir(self) -> None:
+        start = self.dir_edit.text().strip() or str(Path.home())
+        folder = QFileDialog.getExistingDirectory(self, "选择扫描目录", start)
+        if folder:
+            self.dir_edit.setText(folder)
+
+    def _start_scan(self) -> None:
+        if self._thread is not None and self._thread.isRunning():
+            return
+
+        folder = self.dir_edit.text().strip()
+        if not folder:
+            self.status_label.setText("请先选择目录")
+            return
+
+        self.table.setRowCount(0)
+        self.scan_btn.setEnabled(False)
+        self.status_label.setText("正在扫描...")
+
+        self._thread = ScanThread(
+            Path(folder), self.recursive_check.isChecked(), self
+        )
+        self._thread.result_ready.connect(self._on_result)
+        self._thread.failed.connect(self._on_failed)
+        self._thread.finished.connect(self._on_finished)
+        self._thread.start()
+
+    # ------------------------------------------------------------------ #
+    # 后台线程回调（均运行在主线程）
+    # ------------------------------------------------------------------ #
+    def _on_result(self, files: list[FileInfo]) -> None:
+        self.table.setRowCount(0)
+        self.table.setRowCount(len(files))
+
+        for row, info in enumerate(files):
+            name_item = QTableWidgetItem(info.path.name)
+            name_item.setToolTip(str(info.path))
+
+            type_item = QTableWidgetItem(info.category)
+            type_item.setToolTip(info.extension)
+
+            size_item = QTableWidgetItem(format_size(info.size))
+            size_item.setTextAlignment(
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            )
+
+            time_item = QTableWidgetItem(
+                info.modified.strftime("%Y-%m-%d %H:%M")
+            )
+
+            dir_item = QTableWidgetItem(str(info.path.parent))
+            dir_item.setToolTip(str(info.path.parent))
+
+            for col, item in enumerate(
+                (name_item, type_item, size_item, time_item, dir_item)
+            ):
+                self.table.setItem(row, col, item)
+
+        self.status_label.setText(f"扫描完成：共 {len(files)} 个文件")
+        self.scan_finished.emit(files)
+
+    def _on_failed(self, message: str) -> None:
+        self.status_label.setText(f"扫描失败：{message}")
+
+    def _on_finished(self) -> None:
+        self.scan_btn.setEnabled(True)
+        if self._thread is not None:
+            self._thread.deleteLater()
+            self._thread = None
