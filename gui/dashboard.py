@@ -17,8 +17,8 @@ class Dashboard(QWidget):
 
         self.setStyleSheet("""
             QWidget {
-                background-color: #111827;
-                color: #F9FAFB;
+                background-color: #f5f6fa;
+                color: #252a34;
                 font-family: "Microsoft YaHei", Arial;
             }
 
@@ -28,25 +28,25 @@ class Dashboard(QWidget):
             }
 
             QLabel#subtitle {
-                color: #9CA3AF;
+                color: #7f8795;
                 font-size: 13px;
             }
 
             QFrame#card {
-                background-color: #1F2937;
-                border: 1px solid #374151;
-                border-radius: 12px;
+                background-color: #ffffff;
+                border: 1px solid #e5e9f2;
+                border-radius: 10px;
             }
 
             QLabel#card_title {
-                color: #9CA3AF;
+                color: #7f8795;
                 font-size: 13px;
             }
 
             QLabel#card_value {
                 font-size: 28px;
                 font-weight: bold;
-                color: #38BDF8;
+                color: #3498db;
             }
 
             QLabel#section_title {
@@ -55,7 +55,7 @@ class Dashboard(QWidget):
             }
 
             QProgressBar {
-                background-color: #374151;
+                background-color: #e5e9f2;
                 border: none;
                 border-radius: 4px;
                 height: 9px;
@@ -63,7 +63,7 @@ class Dashboard(QWidget):
             }
 
             QProgressBar::chunk {
-                background-color: #38BDF8;
+                background-color: #3498db;
                 border-radius: 4px;
             }
         """)
@@ -75,8 +75,10 @@ class Dashboard(QWidget):
         main_layout.setContentsMargins(30, 25, 30, 25)
         main_layout.setSpacing(22)
 
-        # Page title / 页面标题
-        title = QLabel("欢迎使用 Smart Organizer | Welcome to Smart Organizer")
+        # 页面标题
+        title = QLabel(
+            "欢迎使用 Smart Organizer | Welcome to Smart Organizer"
+        )
         title.setObjectName("title")
 
         subtitle = QLabel(
@@ -88,7 +90,7 @@ class Dashboard(QWidget):
         main_layout.addWidget(title)
         main_layout.addWidget(subtitle)
 
-        # Statistics cards / 统计卡片
+        # 统计卡片
         cards_layout = QGridLayout()
         cards_layout.setSpacing(15)
 
@@ -112,11 +114,11 @@ class Dashboard(QWidget):
 
         main_layout.addLayout(cards_layout)
 
-        # Bottom content area / 下方内容区域
+        # 下方内容区域
         bottom_layout = QHBoxLayout()
         bottom_layout.setSpacing(15)
 
-        # File type distribution / 文件类型分布
+        # 文件类型分布
         type_card = QFrame()
         type_card.setObjectName("card")
 
@@ -124,7 +126,9 @@ class Dashboard(QWidget):
         type_layout.setContentsMargins(20, 20, 20, 20)
         type_layout.setSpacing(12)
 
-        type_title = QLabel("文件类型分布 | File Type Distribution")
+        type_title = QLabel(
+            "文件类型分布 | File Type Distribution"
+        )
         type_title.setObjectName("section_title")
 
         type_layout.addWidget(type_title)
@@ -156,7 +160,7 @@ class Dashboard(QWidget):
 
         bottom_layout.addWidget(type_card, 1)
 
-        # Recent organization history / 最近整理记录
+        # 最近整理记录
         history_card = QFrame()
         history_card.setObjectName("card")
 
@@ -164,20 +168,29 @@ class Dashboard(QWidget):
         history_layout.setContentsMargins(20, 20, 20, 20)
         history_layout.setSpacing(12)
 
-        history_title = QLabel("最近整理记录 | Recent Activity")
+        history_title = QLabel(
+            "最近整理记录 | Recent Activity"
+        )
         history_title.setObjectName("section_title")
 
         history_layout.addWidget(history_title)
 
         records = [
-            ("下载文件夹整理 | Downloads Organization",
-             "今天 10:30 | Today 10:30", "已完成 | Completed"),
-
-            ("图片分类整理 | Image Organization",
-             "昨天 15:20 | Yesterday 15:20", "已完成 | Completed"),
-
-            ("文档整理 | Document Organization",
-             "昨天 09:15 | Yesterday 09:15", "已完成 | Completed"),
+            (
+                "下载文件夹整理 | Downloads Organization",
+                "今天 10:30 | Today 10:30",
+                "已完成 | Completed"
+            ),
+            (
+                "图片分类整理 | Image Organization",
+                "昨天 15:20 | Yesterday 15:20",
+                "已完成 | Completed"
+            ),
+            (
+                "文档整理 | Document Organization",
+                "昨天 09:15 | Yesterday 09:15",
+                "已完成 | Completed"
+            ),
         ]
 
         for name, time, status in records:
@@ -187,8 +200,8 @@ class Dashboard(QWidget):
 
             record.setStyleSheet("""
                 QLabel {
-                    color: #D1D5DB;
-                    background-color: #273449;
+                    color: #555e6d;
+                    background-color: #f5f6fa;
                     border-radius: 8px;
                     padding: 12px;
                     font-size: 12px;

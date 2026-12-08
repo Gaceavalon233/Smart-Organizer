@@ -13,6 +13,8 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt
 
+from gui.dashboard import Dashboard
+
 
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -37,7 +39,9 @@ class MainWindow(QMainWindow):
         sidebar_layout.setContentsMargins(15, 25, 15, 15)
 
         title = QLabel("Smart Organizer")
-        title.setStyleSheet("font-size: 20px; font-weight: bold;")
+        title.setStyleSheet(
+            "font-size: 20px; font-weight: bold;"
+        )
         sidebar_layout.addWidget(title)
 
         # 页面容器
@@ -51,22 +55,30 @@ class MainWindow(QMainWindow):
             "历史记录 | History",
         ]
 
-        for name in page_names:
+        for index, name in enumerate(page_names):
             button = QPushButton(name)
             button.setMinimumHeight(45)
 
-            page = QWidget()
-            page_layout = QVBoxLayout(page)
+            # 第一个页面使用真正的 Dashboard
+            if index == 0:
+                page = Dashboard()
 
-            label = QLabel(name)
-            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            label.setStyleSheet("font-size: 26px;")
+            # 其他页面暂时使用占位页面
+            else:
+                page = QWidget()
+                page_layout = QVBoxLayout(page)
 
-            page_layout.addWidget(label)
+                label = QLabel(name)
+                label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                label.setStyleSheet("font-size: 26px;")
 
-            index = self.pages.addWidget(page)
+                page_layout.addWidget(label)
+
+            page_index = self.pages.addWidget(page)
+
             button.clicked.connect(
-                lambda checked=False, i=index: self.pages.setCurrentIndex(i)
+                lambda checked=False, i=page_index:
+                self.pages.setCurrentIndex(i)
             )
 
             sidebar_layout.addWidget(button)
@@ -76,15 +88,17 @@ class MainWindow(QMainWindow):
         main_layout.addWidget(sidebar)
         main_layout.addWidget(self.pages)
 
-        # 原来的浅色样式
+        # 浅色主题
         self.setStyleSheet("""
             QMainWindow {
                 background-color: #f5f6fa;
             }
+
             QWidget {
                 color: #252a34;
                 font-family: Microsoft YaHei;
             }
+
             QPushButton {
                 background-color: #ffffff;
                 border: none;
@@ -93,6 +107,7 @@ class MainWindow(QMainWindow):
                 padding-left: 15px;
                 font-size: 15px;
             }
+
             QPushButton:hover {
                 background-color: #e5e9f2;
             }
