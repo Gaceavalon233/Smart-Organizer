@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
@@ -15,12 +14,13 @@ from PySide6.QtWidgets import (
 from core import summarize
 from core.models import FileInfo
 
-# 四张统计卡片：(标题, 说明, 对应的 FileInfo.category；None 表示"文件总数"特例)
+# 统计卡片：(标题, 说明, 对应的 FileInfo.category；None 表示"文件总数"特例)
 _CARDS: list[tuple[str, str, str | None]] = [
-    ("文件总数", "当前扫描文件 | Scanned files", None),
-    ("图片", "JPG / PNG / GIF", "图片"),
-    ("文档", "PDF / DOCX / TXT", "文档"),
-    ("音视频", "MP4 / MP3 / MOV", "音视频"),
+    ("文件总数", "扫描文件数量 | Total Files", None),
+    ("文件大小", "所有文件总大小 | Total Size", "总大小"),
+    ("图片", "图片文件 | Images", "图片"),
+    ("文档", "文档文件 | Documents", "文档"),
+    ("音视频", "音视频文件 | Media", "音视频"),
 ]
 
 
@@ -35,6 +35,10 @@ class Dashboard(QWidget):
         self._card_values: dict[str, QLabel] = {}
         self._type_layout: QVBoxLayout | None = None
         self._history_rows: QVBoxLayout | None = None
+
+        # 扫描信息控件
+        self._scan_folder_label: QLabel | None = None
+        self._scan_time_label: QLabel | None = None
 
         self.setStyleSheet(self._style())
         self._init_ui()
@@ -114,22 +118,48 @@ class Dashboard(QWidget):
 
         title = QLabel("欢迎使用 Smart Organizer | Welcome")
         title.setObjectName("title")
-       
-        
-
         main.addWidget(title)
-       
 
         # 统计卡片
         cards_layout = QGridLayout()
         cards_layout.setSpacing(14)
 
-        for col, (name, desc, _category) in enumerate(_CARDS):
+        for index, (name, desc, _category) in enumerate(_CARDS):
             frame, value_label = self._make_card(name, desc)
             self._card_values[name] = value_label
-            cards_layout.addWidget(frame, 0, col)
+
+            row = index // 3
+            col = index % 3
+            cards_layout.addWidget(frame, row, col)
 
         main.addLayout(cards_layout)
+
+        # 扫描信息卡片（原来缺少 scan_info_card / scan_info_layout 的定义）
+        scan_info_card = QFrame()
+        scan_info_card.setObjectName("card")
+        scan_info_layout = QVBoxLayout(scan_info_card)
+        scan_info_layout.setContentsMargins(18, 16, 18, 16)
+        scan_info_layout.setSpacing(10)
+
+        scan_info_title = QLabel("扫描信息 | Scan Information")
+        scan_info_title.setObjectName("section_title")
+        scan_info_layout.addWidget(scan_info_title)
+
+        self._scan_folder_label = QLabel(
+            "扫描路径 | Folder：尚未扫描 | Not scanned"
+        )
+        self._scan_folder_label.setObjectName("subtitle")
+        self._scan_folder_label.setWordWrap(True)
+
+        self._scan_time_label = QLabel(
+            "最近扫描 | Last Scan：尚未扫描 | Not scanned"
+        )
+        self._scan_time_label.setObjectName("subtitle")
+
+        scan_info_layout.addWidget(self._scan_folder_label)
+        scan_info_layout.addWidget(self._scan_time_label)
+
+        main.addWidget(scan_info_card)
 
         # 下方两栏：类型分布 + 最近整理记录
         bottom = QHBoxLayout()
@@ -191,21 +221,37 @@ class Dashboard(QWidget):
     # ------------------------------------------------------------------ #
     # 数据更新
     # ------------------------------------------------------------------ #
-    def update_stats(self, files: list[FileInfo]) -> None:
-        """根据扫描结果刷新统计卡片与类型分布。
-
-        Args:
-            files: core.scan_folder 返回的 FileInfo 列表。
-        """
+    def update_stats(
+        self,
+        files: list[FileInfo],
+        folder: str = "",
+        scan_time: str = "",
+    ) -> None:
+        """根据扫描结果刷新首页统计信息。"""
         total = len(files)
-        by_type = summarize(files)  # {category: {"count": int, "size": int}}
+        by_type = summarize(files)
+
+        # 统计文件总大小
+        total_size = sum(info.size for info in files)
 
         self._card_values["文件总数"].setText(f"{total:,}")
+        self._card_values["文件大小"].setText(self._format_size(total_size))
+
         for name, _desc, category in _CARDS:
-            if category is None:
+            if category is None or category == "总大小":
                 continue
             count = by_type.get(category, {}).get("count", 0)
             self._card_values[name].setText(f"{count:,}")
+
+        # 更新扫描路径和时间
+        if folder:
+            self._scan_folder_label.setText(
+                f"扫描路径 | Folder：{folder}"
+            )
+        if scan_time:
+            self._scan_time_label.setText(
+                f"最近扫描 | Last Scan：{scan_time}"
+            )
 
         self._rebuild_type_distribution(total, by_type)
 
@@ -290,3 +336,15 @@ class Dashboard(QWidget):
                 child = item.layout()
                 if child is not None:
                     Dashboard._clear_layout(child)
+
+    @staticmethod
+    def _format_size(num_bytes: int) -> str:
+        """把字节数转换为易读的文件大小。"""
+        value = float(num_bytes)
+
+        for unit in ("B", "KB", "MB", "GB", "TB"):
+            if value < 1024 or unit == "TB":
+                return f"{value:.1f} {unit}"
+            value /= 1024
+
+        return f"{num_bytes} B"

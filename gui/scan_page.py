@@ -1,6 +1,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QThread, Signal
@@ -26,19 +27,22 @@ from core.models import FileInfo
 def format_size(num_bytes: int) -> str:
     """字节数 → 人类可读字符串（B/KB/MB/GB/TB）。"""
     value = float(num_bytes)
+
     for unit in ("B", "KB", "MB", "GB", "TB"):
         if value < 1024 or unit == "TB":
             if unit == "B":
                 return f"{int(value)} B"
             return f"{value:.1f} {unit}"
+
         value /= 1024
+
     return f"{num_bytes} B"
 
 
 class ScanThread(QThread):
     """后台扫描线程：run() 里调 scan_folder，结果经信号回传。"""
 
-    result_ready = Signal(list)  # list[FileInfo]
+    result_ready = Signal(list)
     failed = Signal(str)
 
     def __init__(self, folder: Path, recursive: bool, parent=None):
@@ -48,17 +52,24 @@ class ScanThread(QThread):
 
     def run(self) -> None:
         try:
-            files = scan_folder(self._folder, recursive=self._recursive)
+            files = scan_folder(
+                self._folder,
+                recursive=self._recursive
+            )
             self.result_ready.emit(files)
-        except Exception as exc:  # noqa: BLE001 - 线程内兜底，回传错误信息
+
+        except Exception as exc:
             self.failed.emit(str(exc))
 
 
 class ScanPage(QWidget):
     """文件扫描页：选目录 → 扫描 → 表格展示结果。"""
 
-    #: 扫描完成信号，携带 list[FileInfo]，供主窗口刷新首页统计
-    scan_finished = Signal(list)
+    # 扫描完成后传递三个参数：
+    # 1. files：扫描到的文件列表
+    # 2. folder：扫描目录
+    # 3. scan_time：扫描完成时间
+    scan_finished = Signal(list, str, str)
 
     _COLUMNS = [
     "文件名 | File Name",
@@ -70,10 +81,14 @@ class ScanPage(QWidget):
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
+
         self.setObjectName("scan_page")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
         self._thread: ScanThread | None = None
+
+        # 保存本次扫描的目录
+        self._scanning_folder = ""
 
         self.setStyleSheet(self._style())
         self._init_ui()
@@ -157,12 +172,14 @@ class ScanPage(QWidget):
         layout.setContentsMargins(24, 20, 24, 20)
         layout.setSpacing(12)
 
+        # 页面标题
         title = QLabel("文件扫描 | File Scan")
         title.setObjectName("page_title")
         layout.addWidget(title)
 
         # 目录选择
         dir_row = QHBoxLayout()
+
         self.dir_edit = QLineEdit()
         self.dir_edit.setPlaceholderText("选择文件夹 | Select Folder")
         self.dir_edit.setClearButtonEnabled(True)
@@ -172,6 +189,7 @@ class ScanPage(QWidget):
 
         dir_row.addWidget(self.dir_edit, 1)
         dir_row.addWidget(browse_btn)
+
         layout.addLayout(dir_row)
 
         # 扫描控制
@@ -190,6 +208,7 @@ class ScanPage(QWidget):
         ctrl_row.addWidget(self.recursive_check)
         ctrl_row.addStretch()
         ctrl_row.addWidget(self.scan_btn)
+
         layout.addLayout(ctrl_row)
 
         # 状态提示
@@ -202,28 +221,55 @@ class ScanPage(QWidget):
         # 结果表格
         self.table = QTableWidget(0, len(self._COLUMNS))
         self.table.setHorizontalHeaderLabels(self._COLUMNS)
-        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+
+        self.table.setEditTriggers(
+            QAbstractItemView.EditTrigger.NoEditTriggers
+        )
+
         self.table.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
         )
+
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setVisible(False)
 
         header = self.table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+
+        header.setSectionResizeMode(
+            QHeaderView.ResizeMode.Interactive
+        )
+
+        header.setSectionResizeMode(
+            0,
+            QHeaderView.ResizeMode.Stretch
+        )
+
+        header.setSectionResizeMode(
+            4,
+            QHeaderView.ResizeMode.Stretch
+        )
+
         for col in (1, 2, 3):
-            header.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+            header.setSectionResizeMode(
+                col,
+                QHeaderView.ResizeMode.ResizeToContents
+            )
 
         layout.addWidget(self.table, 1)
 
-    # ------------------------------------------------------------------ #
+    # --------------------------------------------------
     # 交互
-    # ------------------------------------------------------------------ #
+    # --------------------------------------------------
+
     def _choose_dir(self) -> None:
         start = self.dir_edit.text().strip() or str(Path.home())
-        folder = QFileDialog.getExistingDirectory(self, "选择扫描目录", start)
+
+        folder = QFileDialog.getExistingDirectory(
+            self,
+            "选择扫描目录",
+            start
+        )
+
         if folder:
             self.dir_edit.setText(folder)
 
@@ -232,67 +278,90 @@ class ScanPage(QWidget):
             return
 
         folder = self.dir_edit.text().strip()
+
         if not folder:
             self.status_label.setText("请先选择目录")
             return
 
+        # 保存本次扫描路径
+        self._scanning_folder = folder
+
+        # 清空旧结果
         self.table.setRowCount(0)
+
         self.scan_btn.setEnabled(False)
         self.status_label.setText(
     "正在扫描 | Scanning..."
 )
 
+        # 创建后台扫描线程
         self._thread = ScanThread(
-            Path(folder), self.recursive_check.isChecked(), self
+            Path(folder),
+            self.recursive_check.isChecked(),
+            self
         )
+
         self._thread.result_ready.connect(self._on_result)
         self._thread.failed.connect(self._on_failed)
         self._thread.finished.connect(self._on_finished)
+
         self._thread.start()
 
-    # ------------------------------------------------------------------ #
+    # --------------------------------------------------
     # 后台线程回调（均运行在主线程）
-    # ------------------------------------------------------------------ #
+    # --------------------------------------------------
+
     def _on_result(self, files: list[FileInfo]) -> None:
+        # 更新表格
         self.table.setRowCount(0)
         self.table.setRowCount(len(files))
 
         for row, info in enumerate(files):
+            # 文件名
             name_item = QTableWidgetItem(info.path.name)
             name_item.setToolTip(str(info.path))
 
+            # 文件类型
             type_item = QTableWidgetItem(info.category)
             type_item.setToolTip(info.extension)
 
+            # 文件大小
             size_item = QTableWidgetItem(format_size(info.size))
             size_item.setTextAlignment(
-                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                Qt.AlignmentFlag.AlignRight
+                | Qt.AlignmentFlag.AlignVCenter
             )
 
+            # 修改时间
             time_item = QTableWidgetItem(
                 info.modified.strftime("%Y-%m-%d %H:%M")
             )
 
+            # 所在目录
             dir_item = QTableWidgetItem(str(info.path.parent))
             dir_item.setToolTip(str(info.path.parent))
 
+            # 写入表格
             for col, item in enumerate(
-                (name_item, type_item, size_item, time_item, dir_item)
+                (
+                    name_item,
+                    type_item,
+                    size_item,
+                    time_item,
+                    dir_item
+                )
             ):
                 self.table.setItem(row, col, item)
 
-        self.status_label.setText(
-    f"扫描完成 | Scan Complete：共 {len(files)} 个文件 | Files Found"
-)
+        self.status_label.setText(f"扫描完成：共 {len(files)} 个文件")
         self.scan_finished.emit(files)
 
     def _on_failed(self, message: str) -> None:
-        self.status_label.setText(
-    f"扫描失败 | Scan Failed：{message}"
-)
+        self.status_label.setText(f"扫描失败：{message}")
 
     def _on_finished(self) -> None:
         self.scan_btn.setEnabled(True)
+
         if self._thread is not None:
             self._thread.deleteLater()
             self._thread = None
