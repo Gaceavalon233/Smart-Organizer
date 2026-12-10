@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from gui.dashboard import Dashboard
 from gui.scan_page import ScanPage
+from gui.theme import apply_light_theme
 
 
 
@@ -31,6 +32,12 @@ class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
+
+        # 兜底：任何入口都强制浅色主题。
+        # 系统处于深色模式时，QSS 管不到的 QTableWidget / QTextEdit 会画成黑块，
+        # 必须在应用级设置 palette（详见 gui/theme.py）。
+        apply_light_theme()
+
         self.setWindowTitle("Smart Organizer - 智能文件整理助手")
         self.resize(1100, 700)
 
@@ -57,12 +64,40 @@ class MainWindow(QMainWindow):
         self.register_page(0, self.dashboard)
         self.register_page(1, self.scan_page)
 
+        # 挂载成员 C 的规则页、成员 D 的历史页（A 负责集成，失败时保持占位）
+        self._mount_team_pages()
+
         # 扫描结果实时刷新首页统计（R6）
         self.scan_page.scan_finished.connect(self.dashboard.update_stats)
 
         # 默认选中首页
         self._nav_group.button(0).setChecked(True)
         self.pages.setCurrentIndex(0)
+
+    # ------------------------------------------------------------------ #
+    # 团队页面挂载（A 集成 C / D 的交付物）
+    # ------------------------------------------------------------------ #
+    def _mount_team_pages(self) -> None:
+        """挂载成员 C 的规则页（索引 2）与成员 D 的历史页（索引 4）。
+
+        任一模块导入失败时（例如换机器没装 pydantic），对应页面保持占位，
+        主程序照常启动——打包和演示不会因为一个可选依赖整体崩掉。
+        """
+        try:
+            from smart_organizer import RulePanel
+
+            self.rule_panel = RulePanel()
+            self.register_page(2, self.rule_panel)
+        except Exception as exc:  # noqa: BLE001 - 兜底，避免可选依赖阻断启动
+            print(f"[警告] 规则页加载失败，保持占位：{exc}", file=sys.stderr)
+
+        try:
+            from gui.history import HistoryPage
+
+            self.history_page = HistoryPage()
+            self.register_page(4, self.history_page)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[警告] 历史页加载失败，保持占位：{exc}", file=sys.stderr)
 
     # ------------------------------------------------------------------ #
     # 侧边导航

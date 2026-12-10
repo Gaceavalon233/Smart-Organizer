@@ -1,0 +1,10 @@
+{
+  "_说明": "复制本文件为 config/ai_config.json 后填写；config/ai_config.json 已在 .gitignore 中，不会被提交。不填也能用，程序默认走本地推荐（不联网）。",
+  "_可用 provider": "local（本地分词统计，默认） / mock（固定示例，界面联调） / openai（任何兼容 OpenAI /chat/completions 的服务）",
+
+  "provider": "local",
+  "base_url": "https://api.deepseek.com/v1",
+  "api_key": "",
+  "model": "deepseek-chat",
+  "timeout": 20
+}

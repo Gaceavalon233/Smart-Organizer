@@ -3,6 +3,17 @@
 对外统一出口：其他成员从这里 import，不要直接 import organize。
 """
 
+from core.ai_advisor import (
+    AIConfig,
+    AIUnavailableError,
+    BaseAdvisor,
+    LocalAdvisor,
+    MockAdvisor,
+    OpenAIAdvisor,
+    build_advisor,
+    load_ai_config,
+    suggest_rules,
+)
 from core.engine_api import (
     execute_run,
     get_protected_dirs,
@@ -41,4 +52,14 @@ __all__ = [
     "categorize",
     "detect_details",
     "suggestion_to_yaml",
+    # AI 规则推荐（可插拔，预留大模型接入）
+    "suggest_rules",
+    "build_advisor",
+    "load_ai_config",
+    "AIConfig",
+    "BaseAdvisor",
+    "LocalAdvisor",
+    "MockAdvisor",
+    "OpenAIAdvisor",
+    "AIUnavailableError",
 ]

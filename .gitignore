@@ -36,3 +36,8 @@ htmlcov/
 Thumbs.db
 desktop.ini
 .workbuddy/
+
+# ===== AI 配置（含 api_key，绝对不能提交）=====
+# 复制 config/ai_config.example.json 为 config/ai_config.json 后自行填写
+config/ai_config.json
+config/*.local.json
