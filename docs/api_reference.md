@@ -1,9 +1,9 @@
 # Smart-Organizer 引擎接口说明
 
 > **给谁看**：成员 B / C / D / E
-> **代码位置**：`core/engine_api.py`（接口）、`core/models.py`（数据结构）
-> **分支**：`feature/engine`
-> **状态**：接口签名已冻结；六个接口均已实现，22 个单元测试通过
+> **代码位置**：`core/engine_api.py`（接口）、`core/models.py`（数据结构）、`gui/main_window.py`（挂载契约）
+> **分支**：`develop`（`feature/engine` 已合入）
+> **状态**：接口签名已冻结；六个接口均已实现，22 个单元测试通过；界面挂载契约见第五节
 
 ---
 
@@ -280,9 +280,79 @@ for s in suggestions:
 
 ---
 
-## 五、按人分工的行动清单
+## 五、界面挂载契约（成员 B 必须提供）
+
+> 这一节不是 `core/` 的接口，而是**界面层**的协作契约，由 A 定义。
+> 目的：C / D / E 各自写好的页面能挂进主窗口，**不需要修改 `gui/main_window.py`**。
+
+### 5.1 页面位置与索引
+
+五个页面位置固定，`MainWindow` 必须用**类属性常量**暴露索引，其他人不要直接写数字：
+
+```python
+class MainWindow(QMainWindow):
+    PAGE_DASHBOARD = 0   # 首页仪表盘   —— B
+    PAGE_SCAN      = 1   # 文件扫描     —— B
+    PAGE_RULES     = 2   # 规则管理     —— C
+    PAGE_PREVIEW   = 3   # 整理预览     —— E
+    PAGE_HISTORY   = 4   # 历史记录     —— D
+```
+
+### 5.2 挂载方法
+
+```python
+def register_page(self, index: int, widget: QWidget) -> None:
+    """把页面组件挂到指定位置，替换该位置的占位页。"""
+```
+
+必须满足：
+
+- `MainWindow.__init__` 执行完就能调用，**不依赖任何用户操作**
+- 内部把 `QStackedWidget` 里该索引的占位页换成新页，**索引保持不变**（导航按钮顺序不能乱）
+- 同一个 `index` 重复注册视为覆盖，后注册的生效
+- 主窗口**不介入**页面内部逻辑，只负责挂载
+
+### 5.3 各成员怎么接
+
+```python
+from gui.main_window import MainWindow
+
+window = MainWindow()
+
+# 成员 B：自己的两个页面
+window.register_page(MainWindow.PAGE_DASHBOARD, Dashboard())
+window.register_page(MainWindow.PAGE_SCAN, ScanPage())
+
+# 成员 C：规则编辑器
+window.register_page(MainWindow.PAGE_RULES, RuleEditorPage())
+
+# 成员 E：预览页
+window.register_page(MainWindow.PAGE_PREVIEW, PreviewPage())
+
+# 成员 D：历史记录
+window.register_page(MainWindow.PAGE_HISTORY, HistoryPage(db_path))
+
+window.show()
+```
+
+> **谁来拼装**：由成员 E 在打包时写统一的入口 `main.py`，在里面完成全部
+> `register_page` 调用。各页面模块之间**互相不 import**，避免循环依赖。
+
+### 5.4 页面组件的通用要求
+
+所有页面组件（B/C/D/E 都一样）：
+
+1. 继承 `QWidget`，构造函数**不接收** `MainWindow` 参数 —— 避免和主窗口强耦合
+2. 耗时操作（扫描、执行）自己开 `QThread`，不许阻塞主线程，否则界面卡死
+3. 需要跨页面通信时用 Qt 信号（`Signal`），不要直接持有别的页面对象
+4. 出错用 `QMessageBox` 提示，不要把异常抛给主窗口
+
+---
+
+## 六、按人分工的行动清单
 
 ### 成员 B — GUI 首页 + 文件扫描
+- [ ] 主窗口提供 `PAGE_*` 索引常量和 `register_page(index, widget)`（**见第五节**，C/D/E 都在等这个）
 - [ ] 调 `scan_folder` 拿文件列表
 - [ ] `FileInfo.path / size / extension / modified / category` 渲染成表格
 - [ ] 扫描放后台线程，主窗口不卡
@@ -309,7 +379,7 @@ for s in suggestions:
 
 ---
 
-## 六、必须知道的几个坑
+## 七、必须知道的几个坑
 
 1. **包名是 `organize-tool`，不是 `organize`**
    ```bash
@@ -332,7 +402,7 @@ for s in suggestions:
 
 ---
 
-## 七、接口要改怎么办
+## 八、接口要改怎么办
 
 接口签名**已经冻结**。如果你开发中发现某个字段不够用（比如 `FileInfo` 想要个 `hash` 字段），
 **不要自己改 `core/models.py`**，先在群里说，由 A 统一改签名并通知所有人。

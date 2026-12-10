@@ -6,3 +6,6 @@ PySide6>=6.6
 
 # YAML 规则读写（organize 也会带入，这里显式声明便于规则模块使用）
 PyYAML>=6.0
+
+# 单元测试（跑 pytest 用，不装会提示"命令不存在"）
+pytest>=7.0
