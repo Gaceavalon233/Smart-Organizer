@@ -28,9 +28,9 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
-    QLabel,
     QMessageBox,
-    QPushButton,
+    QHeaderView,
+    QStackedWidget,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -41,6 +41,11 @@ from PySide6.QtWidgets import (
 
 from core.history_service import delete_history, get_history, get_history_detail
 from database.db_manager import DbManager, get_db
+from gui.page_style import Card, EmptyState, button, label, page_layout
+
+_ACTIONS = {"move": "移动", "copy": "复制", "delete": "删除", "rename": "重命名"}
+_STATUSES = {"success": "成功", "failed": "失败", "skipped": "跳过", "pending": "待执行"}
+
 
 #: 状态 → 显示颜色（成功绿、失败红、跳过灰）
 _STATUS_COLORS = {
@@ -62,7 +67,7 @@ def _fmt_time(iso: str | None) -> str:
 
 
 class HistoryPage(QWidget):
-    """历史记录页：左侧执行历史列表，右侧日志 + 操作明细。"""
+    """历史记录页：上方展示执行历史，下方切换文件明细与日志。"""
 
     def __init__(self, db_path: str | Path | None = None) -> None:
         super().__init__()
@@ -74,97 +79,162 @@ class HistoryPage(QWidget):
 
     # ---------- 界面搭建 --------------------------------------------------
 
+    @staticmethod
+    def _table(names: list[str], widths: list[int]) -> QTableWidget:
+        table = QTableWidget(0, len(names))
+        table.setHorizontalHeaderLabels(names)
+        table.setSelectionBehavior(QTableWidget.SelectRows)
+        table.setSelectionMode(QTableWidget.SingleSelection)
+        table.setEditTriggers(QTableWidget.NoEditTriggers)
+        table.setShowGrid(False)
+        table.setWordWrap(False)
+        table.setHorizontalScrollMode(QTableWidget.ScrollPerPixel)
+        table.verticalHeader().hide()
+        table.verticalHeader().setDefaultSectionSize(36)
+        header = table.horizontalHeader()
+        header.setHighlightSections(False)
+        header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        header.setMinimumSectionSize(52)
+        for col, width in enumerate(widths):
+            if width:
+                table.setColumnWidth(col, width)
+            else:
+                header.setSectionResizeMode(col, QHeaderView.Stretch)
+        table.setStyleSheet("""
+            QHeaderView::section { background: #f5f7fb; border: none;
+                padding: 8px 9px; color: #64748b; font-size: 13px; }
+            QTableWidget::item { padding: 0 8px; border: none; border-bottom: 1px solid #edf0f6; }
+            QTableWidget::item:hover { background: #f3f8ff; }
+            QTableWidget::item:selected { background: #e8f1fd; color: #1d4ed8; }
+        """)
+        return table
+
     def _build_ui(self) -> None:
-        root = QVBoxLayout(self)
-
-        # 顶部工具栏：标题 + 规则筛选 + 刷新 / 删除
+        root = page_layout(self)
         top = QHBoxLayout()
-        title = QLabel("历史记录")
-        title.setObjectName("pageTitle")
-        top.addWidget(title)
+        top.setSpacing(10)
+        top.addWidget(label("历史记录 | History", "title"))
         top.addStretch()
-
-        top.addWidget(QLabel("规则:"))
         self.rule_filter = QComboBox()
-        self.rule_filter.setMinimumWidth(180)
+        self.rule_filter.setFixedWidth(176)
+        self.rule_filter.setAccessibleName("按规则筛选")
         self.rule_filter.currentIndexChanged.connect(self._on_filter_changed)
         top.addWidget(self.rule_filter)
-
-        refresh_btn = QPushButton("刷新")
+        refresh_btn = button("刷新")
         refresh_btn.clicked.connect(self.refresh)
         top.addWidget(refresh_btn)
-
-        delete_btn = QPushButton("删除选中记录")
-        delete_btn.clicked.connect(self._on_delete_clicked)
-        top.addWidget(delete_btn)
         root.addLayout(top)
 
-        splitter = QSplitter(Qt.Horizontal)
+        stats = QHBoxLayout()
+        stats.setSpacing(14)
+        self.values = []
+        for title in ("整理任务 | Tasks", "操作成功 | Successful", "操作失败 | Failed"):
+            card = Card()
+            card.body.setSpacing(5)
+            card.body.addWidget(label(title, "card_title"))
+            value = label("0", "card_value")
+            self.values.append(value)
+            card.body.addWidget(value)
+            card.setToolTip("当前筛选结果中最近 50 次整理的统计")
+            stats.addWidget(card, 1)
+        root.addLayout(stats)
 
-        # 左侧：执行历史列表
-        self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels(
-            ["时间", "规则", "总数", "成功", "失败", "任务ID"]
+        splitter = QSplitter(Qt.Vertical)
+        splitter.setChildrenCollapsible(False)
+        splitter.setHandleWidth(14)
+        splitter.setStyleSheet("QSplitter::handle { background: #f5f6fa; }")
+        root.addWidget(splitter, 1)
+
+        history = Card()
+        head = QHBoxLayout()
+        head.addWidget(label("整理记录 | Recent Tasks"))
+        head.addStretch()
+        head.addWidget(label("最近 50 条", "subtitle"))
+        head.addSpacing(8)
+        self.delete_btn = button("删除记录", "danger")
+        self.delete_btn.clicked.connect(self._on_delete_clicked)
+        head.addWidget(self.delete_btn)
+        history.body.addLayout(head)
+        self.table = self._table(
+            ["执行时间", "规则名称", "总数", "成功", "失败", "任务 ID"],
+            [155, 0, 56, 56, 56, 132],
         )
-        self.table.setSelectionBehavior(QTableWidget.SelectRows)
-        self.table.setSelectionMode(QTableWidget.SingleSelection)
-        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         self.table.itemSelectionChanged.connect(self._on_row_selected)
-        splitter.addWidget(self.table)
+        history.body.addWidget(self.table, 1)
+        self.empty_label = EmptyState("history", "暂无整理记录", "执行整理后，可在这里查看文件明细和日志")
+        history.body.addWidget(self.empty_label, 1)
+        splitter.addWidget(history)
 
-        # 右侧：执行日志 + 操作明细
-        right = QWidget()
-        right_layout = QVBoxLayout(right)
-        right_layout.setContentsMargins(0, 0, 0, 0)
-
-        right_layout.addWidget(QLabel("执行日志"))
+        self.details = Card()
+        detail_head = QHBoxLayout()
+        detail_head.addWidget(label("任务详情 | Details"))
+        detail_head.addStretch()
+        self.log_button = button("查看执行日志", "link")
+        self.log_button.setCheckable(True)
+        self.log_button.toggled.connect(self._toggle_log)
+        detail_head.addWidget(self.log_button)
+        self.details.body.addLayout(detail_head)
+        self.stack = QStackedWidget()
+        self.items_table = self._table(
+            ["源路径", "目标路径", "动作", "状态", "说明"], [0, 0, 65, 75, 126]
+        )
+        self.items_table.setTextElideMode(Qt.ElideMiddle)
+        self.stack.addWidget(self.items_table)
         self.log_view = QTextEdit()
         self.log_view.setReadOnly(True)
-        right_layout.addWidget(self.log_view, 1)
+        self.stack.addWidget(self.log_view)
+        self.no_items = label("该任务没有文件操作明细", "subtitle")
+        self.no_items.setAlignment(Qt.AlignCenter)
+        self.stack.addWidget(self.no_items)
+        self.details.body.addWidget(self.stack, 1)
+        splitter.addWidget(self.details)
+        splitter.setSizes([245, 240])
 
-        right_layout.addWidget(QLabel("文件操作明细"))
-        self.items_table = QTableWidget(0, 5)
-        self.items_table.setHorizontalHeaderLabels(
-            ["源路径", "目标路径", "动作", "状态", "说明"]
-        )
-        self.items_table.setEditTriggers(QTableWidget.NoEditTriggers)
-        right_layout.addWidget(self.items_table, 1)
-
-        splitter.addWidget(right)
-        splitter.setSizes([520, 620])
-        root.addWidget(splitter)
-
-        self.empty_label = QLabel("暂无历史记录 —— 完成一次整理后会自动保存到这里")
-        self.empty_label.setAlignment(Qt.AlignCenter)
-        self.empty_label.setVisible(False)
-        root.addWidget(self.empty_label)
-
-    # ---------- 数据加载 --------------------------------------------------
+    def _toggle_log(self, checked: bool) -> None:
+        self.log_button.setText("查看文件明细" if checked else "查看执行日志")
+        table = self.items_table if self.items_table.rowCount() else self.no_items
+        self.stack.setCurrentWidget(self.log_view if checked else table)
 
     def refresh(self) -> None:
-        """重新加载规则筛选器和历史列表（按钮 / 初始化 / 外部唤醒都可调）。"""
+        """刷新筛选结果，尽量保留当前选中的任务。"""
         self._reload_rule_filter()
-
+        self.rule_filter.setToolTip(self.rule_filter.currentText())
         rows = get_history(rule_id=self._selected_rule_id(), db=self._db)
+        self.values[0].setText(str(len(rows)))
+        for value, key in zip(self.values[1:], ("success_count", "failed_count")):
+            value.setText(f"{sum(row[key] for row in rows):,}")
+        previous = self._current_id
+        self.table.clearSelection()
+        self._clear_detail()
         self.table.setRowCount(len(rows))
+        selected = 0
         for row_index, row in enumerate(rows):
+            if row["id"] == previous:
+                selected = row_index
             values = [
-                _fmt_time(row["started_at"]),
-                row["rule_name"] or "-",
-                str(row["total"]),
-                str(row["success_count"]),
-                str(row["failed_count"]),
+                _fmt_time(row["started_at"]), row["rule_name"] or "—",
+                str(row["total"]), str(row["success_count"]), str(row["failed_count"]),
                 row["task_id"],
             ]
             for col, text in enumerate(values):
                 item = QTableWidgetItem(text)
-                if col in (1, 5):  # 规则名 / 任务ID 颜色淡一点
-                    item.setForeground(QColor("#9CA3AF"))
+                item.setToolTip(text)
+                if col == 5:
+                    item.setForeground(QColor("#748297"))
+                elif col == 3 and row["success_count"]:
+                    item.setForeground(_STATUS_COLORS["success"])
+                elif col == 4 and row["failed_count"]:
+                    item.setForeground(_STATUS_COLORS["failed"])
                 self.table.setItem(row_index, col, item)
             self.table.item(row_index, 0).setData(Qt.UserRole, row["id"])
 
-        self.empty_label.setVisible(len(rows) == 0)
-        self._clear_detail()
+        filtered = self._selected_rule_id() is not None
+        self.empty_label.title.setText("这条规则暂无整理记录" if filtered else "暂无整理记录")
+        self.empty_label.setVisible(not rows)
+        self.table.setVisible(bool(rows))
+        self.details.setVisible(bool(rows))
+        if rows:
+            self.table.selectRow(selected)
 
     def _reload_rule_filter(self) -> None:
         """重建规则下拉框：全部规则 + 每一条规则。"""
@@ -186,6 +256,7 @@ class HistoryPage(QWidget):
 
     def _clear_detail(self) -> None:
         self._current_id = None
+        self.delete_btn.setEnabled(False)
         self.log_view.clear()
         self.items_table.setRowCount(0)
 
@@ -195,22 +266,26 @@ class HistoryPage(QWidget):
         self.refresh()
 
     def _on_row_selected(self) -> None:
-        """选中一行 → 右侧加载该次执行的日志和操作明细。"""
+        """显示选中任务的日志和操作明细。"""
         selected = self.table.selectedItems()
         if not selected:
+            self._clear_detail()
+            self.details.hide()
             return
         row_index = selected[0].row()
         id_item = self.table.item(row_index, 0)
         history_id = id_item.data(Qt.UserRole)
         if history_id is None:
             return
-        self._current_id = history_id
 
         detail = get_history_detail(history_id, db=self._db)
         if detail is None:  # 记录刚被删掉等极端情况
             self._clear_detail()
             return
 
+        self._current_id = history_id
+        self.delete_btn.setEnabled(True)
+        self.details.show()
         self.log_view.setPlainText(detail["log"] or "（无日志）")
 
         items = detail["items"]
@@ -218,18 +293,20 @@ class HistoryPage(QWidget):
         for row_index, item in enumerate(items):
             values = [
                 item["source_path"],
-                item["destination_path"] or "→ 回收站",
-                item["action"],
-                item["status"],
+                item["destination_path"] or ("回收站" if item["action"] == "delete" else "—"),
+                _ACTIONS.get(item["action"], item["action"]),
+                _STATUSES.get(item["status"], item["status"]),
                 item["message"],
             ]
             for col, text in enumerate(values):
                 cell = QTableWidgetItem(text)
+                cell.setToolTip(text)
                 if col == 3:  # 状态列着色
                     cell.setForeground(
                         _STATUS_COLORS.get(item["status"], QColor("#6B7280"))
                     )
                 self.items_table.setItem(row_index, col, cell)
+        self._toggle_log(self.log_button.isChecked())
 
     def _on_delete_clicked(self) -> None:
         """删除选中记录：先弹确认框，用户确认后才删。"""

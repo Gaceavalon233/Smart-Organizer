@@ -9,7 +9,7 @@
     get_yaml() -> str
     set_yaml(text) -> None
 
-本文件只依赖 PySide6 与 core，不直接调用 organize 引擎。
+编辑器与主窗口共用页面样式，由规则模块负责转换和校验。
 """
 
 from __future__ import annotations
@@ -21,17 +21,18 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFileDialog,
-    QFormLayout,
-    QGroupBox,
+    QGridLayout,
+    QScrollArea,
+    QStackedWidget,
+    QSizePolicy,
     QHBoxLayout,
-    QLabel,
     QLineEdit,
     QPlainTextEdit,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
+from gui.page_style import button, divider, label
 from smart_organizer.core.rule_manager import (
     ACTION_LABELS,
     CONFLICT_MODES,
@@ -40,6 +41,21 @@ from smart_organizer.core.rule_manager import (
     rule_data_to_yaml,
 )
 from smart_organizer.core.rule_validator import validate_rule_data, validate_yaml
+
+
+_CONFLICT_NAMES = {
+    "rename_new": "重命名新文件", "skip": "跳过", "overwrite": "覆盖",
+    "trash": "旧文件移至回收站", "rename_existing": "重命名旧文件",
+}
+_MATCH_NAMES = {"all": "满足全部", "any": "满足任一", "none": "均不满足"}
+
+
+def _remove_button(name: str):
+    widget = button("×", "remove")
+    widget.setFixedWidth(26)
+    widget.setToolTip(name)
+    widget.setAccessibleName(name)
+    return widget
 
 
 class _FilterRow(QWidget):
@@ -51,6 +67,7 @@ class _FilterRow(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.type_combo = QComboBox()
+        self.type_combo.setFixedWidth(140)
         self.type_combo.addItems(list(FILTER_LABELS.values()))
         self.type_combo.currentIndexChanged.connect(self._on_type_changed)
 
@@ -61,11 +78,12 @@ class _FilterRow(QWidget):
         self.negate_check = QCheckBox("排除")
         self.negate_check.stateChanged.connect(self._notify)
 
-        remove_btn = QPushButton("删除")
+        remove_btn = _remove_button("移除此条件")
         remove_btn.clicked.connect(lambda: self.removed.emit(self))
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
         layout.addWidget(self.type_combo)
         layout.addWidget(self.value_edit, stretch=1)
         layout.addWidget(self.negate_check)
@@ -86,7 +104,11 @@ class _FilterRow(QWidget):
             "empty": "无需参数",
             "duplicate": "原文件判定：first_seen / name / created / lastmodified（可加 - 反转）",
         }
-        self.value_edit.setPlaceholderText(hints.get(ftype, "参数"))
+        self.value_edit.setToolTip(hints.get(ftype, "参数"))
+        self.value_edit.setPlaceholderText({
+            "extension": "例如 pdf,docx", "size": "例如 >500MB", "name": "输入关键词",
+            "lastmodified": "最近几天，例如 30", "duplicate": "例如 name",
+        }.get(ftype, "无需参数"))
         self.value_edit.setEnabled(ftype != "empty")
         self.changed.emit()
 
@@ -153,37 +175,65 @@ class _ActionRow(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.type_combo = QComboBox()
-        self.type_combo.addItems(list(ACTION_LABELS.values()))
+        for key, name in ACTION_LABELS.items():
+            self.type_combo.addItem("仅记录" if key == "echo" else name, key)
+        self.type_combo.setFixedWidth(140)
         self.type_combo.currentIndexChanged.connect(self._on_type_changed)
 
         self.dest_edit = QLineEdit()
         self.dest_edit.setPlaceholderText("目标文件夹，如 D:/Documents/PDF/")
         self.dest_edit.textChanged.connect(self._notify)
+        self.dest_edit.textChanged.connect(self._path_tip)
 
         self.conflict_combo = QComboBox()
-        self.conflict_combo.addItems(CONFLICT_MODES)
+        for mode in CONFLICT_MODES:
+            self.conflict_combo.addItem(_CONFLICT_NAMES[mode], mode)
+        self.conflict_combo.setToolTip("遇到同名文件时的处理方式")
+        self.conflict_combo.setFixedWidth(148)
         self.conflict_combo.currentIndexChanged.connect(self._notify)
 
-        remove_btn = QPushButton("删除")
+        remove_btn = _remove_button("移除此动作")
         remove_btn.clicked.connect(lambda: self.removed.emit(self))
 
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.type_combo)
-        layout.addWidget(self.dest_edit, stretch=1)
-        layout.addWidget(self.conflict_combo)
-        layout.addWidget(remove_btn)
+        self.conflict_label = label("遇到重名时", "field")
+        self.conflict_label.hide()
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(8)
+        self.grid.setColumnStretch(1, 1)
+        self.grid.addWidget(self.type_combo, 0, 0)
+        self.grid.addWidget(self.dest_edit, 0, 1)
+        self.grid.addWidget(self.conflict_combo, 0, 2)
+        self.grid.addWidget(remove_btn, 0, 3)
+        self.grid.addWidget(self.conflict_label, 1, 0)
+        self._compact = False
         self._on_type_changed()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        compact = event.size().width() < 480
+        if compact != self._compact:
+            self._compact = compact
+            self.grid.removeWidget(self.conflict_combo)
+            if compact:
+                self.grid.addWidget(self.conflict_combo, 1, 1, 1, 3)
+            else:
+                self.grid.addWidget(self.conflict_combo, 0, 2)
+            self.conflict_label.setVisible(compact and not self.conflict_combo.isHidden())
 
     def _notify(self, *_args: Any) -> None:
         """吸收 Qt 控件传来的参数，统一发出无参 changed 信号。"""
         self.changed.emit()
 
+    def _path_tip(self, text: str) -> None:
+        self.dest_edit.setToolTip(text or self.dest_edit.placeholderText())
+
     def _on_type_changed(self) -> None:
         atype = self.current_type()
         needs_dest = atype in {"move", "copy", "rename"}
-        self.dest_edit.setEnabled(needs_dest)
-        self.conflict_combo.setEnabled(atype in {"move", "copy", "rename"})
+        self.dest_edit.setEnabled(needs_dest or atype == "echo")
+        self.conflict_combo.setVisible(needs_dest)
+        self.conflict_label.setVisible(self._compact and needs_dest)
         hints = {
             "move": "目标文件夹，结尾加 / 表示移动进去",
             "copy": "目标文件夹，结尾加 / 表示复制进去",
@@ -191,15 +241,12 @@ class _ActionRow(QWidget):
             "trash": "无需参数",
             "echo": "打印的提示文字",
         }
-        self.dest_edit.setPlaceholderText(hints.get(atype, ""))
+        self.dest_edit.setToolTip(hints.get(atype, ""))
+        self.dest_edit.setPlaceholderText("目标文件夹，如 D:/PDF/" if atype in {"move", "copy"} else hints.get(atype, ""))
         self.changed.emit()
 
     def current_type(self) -> str:
-        label = self.type_combo.currentText()
-        for key, text in ACTION_LABELS.items():
-            if text == label:
-                return key
-        return "move"
+        return self.type_combo.currentData()
 
     def to_data(self) -> dict[str, Any]:
         atype = self.current_type()
@@ -214,14 +261,14 @@ class _ActionRow(QWidget):
             data["msg"] = raw
 
         if atype in {"move", "copy", "rename"}:
-            data["on_conflict"] = self.conflict_combo.currentText()
+            data["on_conflict"] = self.conflict_combo.currentData()
         return data
 
     def from_data(self, data: dict[str, Any]) -> None:
         atype = str(data.get("type", "move"))
-        label = ACTION_LABELS.get(atype)
-        if label and self.type_combo.findText(label) >= 0:
-            self.type_combo.setCurrentText(label)
+        index = self.type_combo.findData(atype)
+        if index >= 0:
+            self.type_combo.setCurrentIndex(index)
 
         raw = ""
         if atype in {"move", "copy"}:
@@ -234,7 +281,7 @@ class _ActionRow(QWidget):
 
         conflict = data.get("on_conflict")
         if conflict in CONFLICT_MODES:
-            self.conflict_combo.setCurrentText(conflict)
+            self.conflict_combo.setCurrentIndex(self.conflict_combo.findData(conflict))
 
 
 class RuleEditor(QWidget):
@@ -252,109 +299,127 @@ class RuleEditor(QWidget):
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
 
-        # 规则名
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(12)
+        heading = QHBoxLayout()
+        heading.addWidget(label("规则编辑 | Editor"))
+        heading.addStretch()
+        self.yaml_btn = button("查看 YAML", "link")
+        self.yaml_btn.setCheckable(True)
+        self.yaml_btn.toggled.connect(self._toggle_yaml)
+        heading.addWidget(self.yaml_btn)
+        root.addLayout(heading)
+
+        self.stack = QStackedWidget()
+        root.addWidget(self.stack, 1)
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setStyleSheet("QScrollArea > QWidget > QWidget { background: white; }")
+        self.stack.addWidget(self.scroll)
+        form = QWidget()
+        body = QVBoxLayout(form)
+        body.setContentsMargins(0, 2, 3, 2)
+        body.setSpacing(12)
+        self.scroll.setWidget(form)
+
         self.name_edit = QLineEdit()
-        self.name_edit.setPlaceholderText("给这条规则起个名字，如：整理 PDF")
+        self.name_edit.setPlaceholderText("例如，整理课程文档")
         self.name_edit.textChanged.connect(self._notify_changed)
-        form = QFormLayout()
-        form.addRow("规则名称", self.name_edit)
-        root.addLayout(form)
-
-        # 1 扫描范围
-        scan_box = QGroupBox("1 · 扫描范围")
-        scan = QVBoxLayout(scan_box)
-
-        path_row = QHBoxLayout()
         self.location_edit = QLineEdit()
         self.location_edit.setPlaceholderText("选择要整理的文件夹")
         self.location_edit.textChanged.connect(self._notify_changed)
-        browse_btn = QPushButton("选择文件夹")
+        browse_btn = button("浏览")
         browse_btn.clicked.connect(self._browse_folder)
-        path_row.addWidget(self.location_edit, stretch=1)
-        path_row.addWidget(browse_btn)
-        scan.addLayout(path_row)
-
-        options = QHBoxLayout()
         self.subfolders_check = QCheckBox("包含子文件夹")
         self.subfolders_check.stateChanged.connect(self._notify_changed)
         self.targets_combo = QComboBox()
-        self.targets_combo.addItems(["files", "dirs"])
+        self.targets_combo.addItem("文件", "files")
+        self.targets_combo.addItem("文件夹", "dirs")
         self.targets_combo.currentIndexChanged.connect(self._notify_changed)
-        options.addWidget(self.subfolders_check)
-        options.addWidget(QLabel("处理对象"))
-        options.addWidget(self.targets_combo)
-        options.addStretch()
-        scan.addLayout(options)
-        root.addWidget(scan_box)
+        for text, field, extra in (("规则名称", self.name_edit, None),
+                                   ("扫描目录", self.location_edit, browse_btn),
+                                   ("处理对象", self.targets_combo, self.subfolders_check)):
+            row = QHBoxLayout()
+            row.setSpacing(12)
+            row.addWidget(label(text, "field"))
+            row.addWidget(field)
+            if extra:
+                row.addWidget(extra)
+            if field is self.targets_combo:
+                row.addStretch()
+            body.addLayout(row)
 
-        # 2 筛选条件
-        filter_box = QGroupBox("2 · 筛选条件")
-        filter_layout = QVBoxLayout(filter_box)
-        self._filters_container = QVBoxLayout()
-        filter_layout.addLayout(self._filters_container)
-
-        filter_bar = QHBoxLayout()
-        add_filter_btn = QPushButton("+ 添加筛选")
-        add_filter_btn.clicked.connect(lambda: self._add_filter())
+        body.addWidget(divider())
+        filters = QHBoxLayout()
+        filters.addWidget(label("筛选条件"))
         self.mode_combo = QComboBox()
-        self.mode_combo.addItems(FILTER_MODES)
-        self.mode_combo.setCurrentText("all")
+        for mode in FILTER_MODES:
+            self.mode_combo.addItem(_MATCH_NAMES[mode], mode)
+        self.mode_combo.setToolTip("多个筛选条件之间的匹配方式")
         self.mode_combo.currentIndexChanged.connect(self._notify_changed)
-        filter_bar.addWidget(add_filter_btn)
-        filter_bar.addWidget(QLabel("条件关系"))
-        filter_bar.addWidget(self.mode_combo)
-        filter_bar.addStretch()
-        filter_layout.addLayout(filter_bar)
-        root.addWidget(filter_box)
+        filters.addSpacing(6)
+        filters.addWidget(self.mode_combo)
+        filters.addStretch()
+        add_filter_btn = button("＋ 添加条件", "link")
+        add_filter_btn.clicked.connect(lambda: self._add_filter())
+        filters.addWidget(add_filter_btn)
+        body.addLayout(filters)
+        self._filters_container = QVBoxLayout()
+        self._filters_container.setSpacing(8)
+        body.addLayout(self._filters_container)
 
-        # 3 执行动作
-        action_box = QGroupBox("3 · 执行动作")
-        action_layout = QVBoxLayout(action_box)
-        self._actions_container = QVBoxLayout()
-        action_layout.addLayout(self._actions_container)
-
-        add_action_btn = QPushButton("+ 添加动作")
+        body.addWidget(divider())
+        actions = QHBoxLayout()
+        actions.addWidget(label("执行动作"))
+        actions.addStretch()
+        add_action_btn = button("＋ 添加动作", "link")
         add_action_btn.clicked.connect(lambda: self._add_action())
-        action_layout.addWidget(add_action_btn)
-        root.addWidget(action_box)
+        actions.addWidget(add_action_btn)
+        body.addLayout(actions)
+        self._actions_container = QVBoxLayout()
+        self._actions_container.setSpacing(8)
+        body.addLayout(self._actions_container)
 
-        # 4 安全设置
-        safe_box = QGroupBox("4 · 安全设置")
-        safe = QHBoxLayout(safe_box)
+        body.addWidget(divider())
+        options = QHBoxLayout()
+        options.setSpacing(22)
         self.enabled_check = QCheckBox("启用此规则")
-        self.enabled_check.setChecked(True)
-        self.enabled_check.stateChanged.connect(self._notify_changed)
         self.confirm_check = QCheckBox("执行前确认")
-        self.confirm_check.setChecked(True)
-        self.confirm_check.stateChanged.connect(self._notify_changed)
-        safe.addWidget(self.enabled_check)
-        safe.addWidget(self.confirm_check)
-        safe.addStretch()
-        root.addWidget(safe_box)
+        for check in (self.enabled_check, self.confirm_check):
+            check.setChecked(True)
+            check.stateChanged.connect(self._notify_changed)
+            options.addWidget(check)
+        options.addStretch()
+        body.addLayout(options)
+        body.addStretch()
 
-        # 预览区
-        preview_box = QGroupBox("生成的 YAML（核心模块自动转换，可校验）")
-        preview_layout = QVBoxLayout(preview_box)
         self.preview = QPlainTextEdit()
         self.preview.setReadOnly(True)
-        self.preview.setPlaceholderText("点击「生成并校验」查看结果")
-        preview_layout.addWidget(self.preview)
-
-        btn_row = QHBoxLayout()
-        self.check_btn = QPushButton("生成并校验")
-        self.check_btn.clicked.connect(self.on_check_clicked)
-        btn_row.addWidget(self.check_btn)
-        btn_row.addStretch()
-        preview_layout.addLayout(btn_row)
-        root.addWidget(preview_box)
-
-        self.status_label = QLabel("")
+        self.stack.addWidget(self.preview)
+        self.status_label = label("", "subtitle")
         self.status_label.setWordWrap(True)
+        self.status_label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.status_label.hide()
         root.addWidget(self.status_label)
-
-        # 默认一行筛选、一行动作
+        self.check_btn = button("校验规则")
+        self.check_btn.clicked.connect(self.on_check_clicked)
+        root.addWidget(self.check_btn)
         self._add_filter()
         self._add_action()
+
+    def _toggle_yaml(self, checked: bool) -> None:
+        self.stack.setCurrentWidget(self.preview if checked else self.scroll)
+        self.yaml_btn.setText("返回编辑" if checked else "查看 YAML")
+
+    def show_form(self) -> None:
+        self.yaml_btn.setChecked(False)
+        self.scroll.verticalScrollBar().setValue(0)
+
+    def show_status(self, message: str, error: bool = False) -> None:
+        self.status_label.setStyleSheet("color: #c9424c;" if error else "color: #147956;")
+        self.status_label.setToolTip(message)
+        self.status_label.setText(message.splitlines()[0][:70] + ("…" if len(message) > 70 or "\n" in message else ""))
+        self.status_label.show()
 
     # ---------------- 行管理 ----------------
     def _add_filter(self) -> None:
@@ -366,6 +431,7 @@ class RuleEditor(QWidget):
         self._emit_changed()
 
     def _remove_filter_row(self, row: _FilterRow) -> None:
+        row.hide()
         self._filter_rows.remove(row)
         self._filters_container.removeWidget(row)
         row.deleteLater()
@@ -380,6 +446,7 @@ class RuleEditor(QWidget):
         self._emit_changed()
 
     def _remove_action_row(self, row: _ActionRow) -> None:
+        row.hide()
         self._action_rows.remove(row)
         self._actions_container.removeWidget(row)
         row.deleteLater()
@@ -398,9 +465,9 @@ class RuleEditor(QWidget):
                 p.strip() for p in self.location_edit.text().split(",") if p.strip()
             ],
             "subfolders": self.subfolders_check.isChecked(),
-            "targets": self.targets_combo.currentText(),
+            "targets": self.targets_combo.currentData(),
             "filters": [row.to_data() for row in self._filter_rows],
-            "filter_mode": self.mode_combo.currentText(),
+            "filter_mode": self.mode_combo.currentData(),
             "actions": [row.to_data() for row in self._action_rows],
             "enabled": self.enabled_check.isChecked(),
             # 以下都是执行参数，不会写进 YAML，由成员 A 通过 execution_options() 读取
@@ -418,12 +485,12 @@ class RuleEditor(QWidget):
             self.location_edit.setText(str(location or ""))
             self.subfolders_check.setChecked(bool(data.get("subfolders", False)))
             targets = data.get("targets", "files")
-            idx = self.targets_combo.findText(targets)
+            idx = self.targets_combo.findData(targets)
             if idx >= 0:
                 self.targets_combo.setCurrentIndex(idx)
 
             mode = data.get("filter_mode", "all")
-            idx = self.mode_combo.findText(mode)
+            idx = self.mode_combo.findData(mode)
             if idx >= 0:
                 self.mode_combo.setCurrentIndex(idx)
 
@@ -452,11 +519,12 @@ class RuleEditor(QWidget):
     def _emit_changed(self) -> None:
         if self._updating:
             return
+        self.status_label.hide()
         data = self.get_rule_data()
         # 构造期间或用户删光动作时，规则还不完整；此时只提示，不抛异常。
         if not data["actions"]:
             self.preview.setPlainText("# 请至少添加一个执行动作")
-            self.status_label.setText("提示：规则必须至少有一个执行动作。")
+            self.show_status("请至少添加一个执行动作。", error=True)
             self.ruleDataChanged.emit(data)
             return
         self.preview.setPlainText(rule_data_to_yaml(data))
@@ -474,8 +542,8 @@ class RuleEditor(QWidget):
         result = validate_yaml(yaml_text)
         if result.ok:
             count = len(result.config.rules) if result.config else 0
-            self.status_label.setText(f"校验通过：{count} 条规则，可以保存或交给引擎执行。")
+            self.show_status(f"校验通过，共 {count} 条规则。")
             return True
 
-        self.status_label.setText("校验失败：\n" + "\n".join(f"· {e}" for e in result.errors))
+        self.show_status("校验失败，" + "\n".join(result.errors), error=True)
         return False
