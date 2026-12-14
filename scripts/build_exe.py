@@ -16,6 +16,12 @@
     去掉控制台黑窗，双击运行才像正常软件。调试期先去掉它，否则
     traceback 全被吞掉，看不到任何报错。
 
+``--icon assets\\app_icon.ico``
+    写进 exe 的图标资源，资源管理器 / 任务栏 / 快捷方式看到的就是它。
+    只给 ``.png`` 也行（PyInstaller 会用 Pillow 转），但多尺寸的 ico 更清晰。
+    **同时**还要 ``--add-data assets``，因为窗口图标是运行时读 png 的，
+    ico 只存在于 exe 的 PE 资源里，Qt 拿不到。
+
 ``--collect-submodules organize``
     organize-tool 的过滤器 / 动作虽然是自己 import 的，但它按名字查找
     插件的行为在某些版本里会漏；显式收集一层更稳。
@@ -33,9 +39,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 NAME = "SmartOrganizer"
+ICON = ROOT / "assets" / "app_icon.ico"
 
 
 def main() -> int:
+    if not ICON.exists():
+        print(f"找不到图标 {ICON}，先跑 scripts/make_icon.py")
+        return 1
+
     args = [
         sys.executable,
         "-m",
@@ -45,6 +56,12 @@ def main() -> int:
         "--windowed",
         "--name",
         NAME,
+        # exe 的图标资源（资源管理器、快捷方式看这个）
+        "--icon",
+        str(ICON),
+        # 窗口图标是运行时读 assets/app_icon.png，必须把整个目录带进去
+        "--add-data",
+        f"{ROOT / 'assets'}{os.pathsep}assets",
         # 建表脚本与 AI 配置模板必须随程序一起走
         "--add-data",
         f"{ROOT / 'database'}{os.pathsep}database",
