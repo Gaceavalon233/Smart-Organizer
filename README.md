@@ -16,25 +16,37 @@ pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 ## 运行程序
 
 ```bash
-.venv/Scripts/python.exe -m gui.main_window     # 启动图形界面
+.venv/Scripts/python.exe main.py                 # 推荐：正式入口，和打包用的同一个
+.venv/Scripts/python.exe -m gui.main_window      # 开发时也可以这样起
 ```
 
 > 用 `python.exe` 而不是 `pythonw.exe`，出报错才能在终端看见；确认没问题后想不开黑窗口，再换成 `pythonw.exe`。
-> `gui/` 目录由成员 B 开发，合并进 `develop` 之前这条命令会报 `No module named gui.main_window`。
 
 ## 快速验证
 
 ```bash
-.venv/Scripts/python.exe -m pytest                       # 22 个接口测试
+.venv/Scripts/python.exe -m pytest                       # 75 个用例（引擎 + 界面 + AI 接口）
+cd smart_organizer && ../.venv/Scripts/python.exe -m unittest discover -s tests -t .   # 成员 C 的 20 个
 .venv/Scripts/python.exe examples/demo_end_to_end.py     # 端到端演示（在临时目录跑，安全）
 ```
+
+## 打包
+
+```bash
+.venv/Scripts/python.exe -m pip install pyinstaller
+.venv/Scripts/python.exe scripts/build_exe.py
+```
+
+产物在 `dist/SmartOrganizer/`，**整个目录一起拷**，只给 exe 会缺依赖。
+细节与踩坑见 `docs/交付说明.md` 第三节。
 
 ## 目录结构
 
 ```
-core/           引擎层：六个对外接口 + 数据结构（只允许成员 A 修改）
-gui/            PySide6 界面
+core/           引擎层：六个对外接口 + AI 推荐 + 保护目录（只允许成员 A 修改）
+gui/            PySide6 界面：主窗口 / 首页 / 扫描 / 预览 / 历史 / 主题
 database/       SQLite 存储
+smart_organizer/ 成员 C 的规则模块（独立包，可直接嵌入）
 docs/           接口说明与 organize 实测备忘
 examples/       演示脚本与 Mock 数据
 tests/          pytest 用例

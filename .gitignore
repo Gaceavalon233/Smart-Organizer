@@ -24,6 +24,8 @@ dist/
 .pytest_cache/
 .coverage
 htmlcov/
+.tmp_*/
+.tmp_*
 
 # ===== IDE / 编辑器 =====
 .vscode/

@@ -67,6 +67,9 @@ class MainWindow(QMainWindow):
         # 挂载成员 C 的规则页、成员 D 的历史页（A 负责集成，失败时保持占位）
         self._mount_team_pages()
 
+        # 挂载成员 E 的预览页（索引 3）
+        self._mount_preview_page()
+
         # 扫描结果实时刷新首页统计（R6）
         self.scan_page.scan_finished.connect(self.dashboard.update_stats)
 
@@ -98,6 +101,38 @@ class MainWindow(QMainWindow):
             self.register_page(4, self.history_page)
         except Exception as exc:  # noqa: BLE001
             print(f"[警告] 历史页加载失败，保持占位：{exc}", file=sys.stderr)
+
+    def _mount_preview_page(self) -> None:
+        """挂载成员 E 的预览页（索引 3），并把它和规则页、历史页接起来。
+
+        两个方向的数据流：
+
+        - 规则页 → 预览页：把 ``export_yaml`` 作为取数回调传过去，
+          用户点「从规则管理加载」时现取最新规则，不用主窗口搬运文本。
+        - 预览页 → 历史页：执行完发 ``execute_finished``，历史页 reload 一次，
+          不用用户手动切过去再点刷新。
+        """
+        try:
+            from gui.preview_page import PreviewPage
+
+            self.preview_page = PreviewPage()
+            self.register_page(3, self.preview_page)
+        except Exception as exc:  # noqa: BLE001 - 兜底，避免导入失败阻断启动
+            print(f"[警告] 预览页加载失败，保持占位：{exc}", file=sys.stderr)
+            return
+
+        rule_panel = getattr(self, "rule_panel", None)
+        if rule_panel is not None:
+            self.preview_page.set_rule_provider(
+                rule_panel.export_yaml,
+                "规则管理",
+            )
+
+        history_page = getattr(self, "history_page", None)
+        if history_page is not None:
+            self.preview_page.execute_finished.connect(
+                lambda _result: history_page.refresh()
+            )
 
     # ------------------------------------------------------------------ #
     # 侧边导航
