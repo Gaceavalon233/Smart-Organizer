@@ -354,7 +354,13 @@ class ScanPage(QWidget):
                 self.table.setItem(row, col, item)
 
         self.status_label.setText(f"扫描完成：共 {len(files)} 个文件")
-        self.scan_finished.emit(files)
+        # Signal 声明了 (list, str, str) 三个参数，必须一次全传。
+        # 只 emit(files) 会抛 TypeError，首页统计/扫描路径/扫描时间全都刷不出来。
+        self.scan_finished.emit(
+            files,
+            self._scanning_folder,
+            datetime.now().strftime("%Y-%m-%d %H:%M"),
+        )
 
     def _on_failed(self, message: str) -> None:
         self.status_label.setText(f"扫描失败：{message}")

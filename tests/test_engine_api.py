@@ -14,8 +14,10 @@ import pytest
 from core import (
     ActionStatus,
     ActionType,
+    FileInfo,
     execute_run,
     get_protected_dirs,
+    preview_token,
     recommend_rules,
     scan_folder,
     simulate_run,
@@ -216,8 +218,10 @@ def test_simulate_run_refuses_real_execution(sandbox):
 
 def test_execute_run_moves_matching_files(sandbox):
     inbox, out = sandbox
+    yaml_text = _rule_yaml(inbox, out)
 
-    result = execute_run(_rule_yaml(inbox, out))
+    simulate_run(yaml_text)  # 满足「先模拟后执行」的约束
+    result = execute_run(yaml_text)
 
     assert result.success_count == 2
     assert result.failed_count == 0
@@ -236,8 +240,10 @@ def test_execute_run_moves_matching_files(sandbox):
 
 def test_execute_run_keeps_non_matching_files(sandbox):
     inbox, out = sandbox
+    yaml_text = _rule_yaml(inbox, out, keyword="这份关键字不存在")
 
-    execute_run(_rule_yaml(inbox, out, keyword="这份关键字不存在"))
+    simulate_run(yaml_text)
+    execute_run(yaml_text)
 
     assert len(list(inbox.iterdir())) == 4
     assert list(out.iterdir()) == []
@@ -253,6 +259,73 @@ def test_execute_run_third_party_flow_simulation_then_execution(sandbox):
 
     assert {a.source.name for a in planned} == {a.source.name for a in result.actions}
     assert result.success_count == len(planned)
+
+
+def test_execute_without_preview_is_rejected(sandbox):
+    """没预览过就执行必须被拦住——这是「先模拟后执行」的代码保障，不是口头约定。"""
+    inbox, out = sandbox
+    yaml_text = _rule_yaml(inbox, out)
+
+    with pytest.raises(PermissionError):
+        execute_run(yaml_text)
+
+    # 关键：被拒绝时文件一个都不能动
+    assert len(list(inbox.iterdir())) == 4
+    assert list(out.iterdir()) == []
+
+
+def test_execute_rejects_yaml_changed_after_preview(sandbox):
+    """预览了 A 规则、却拿着 B 规则去执行，必须被拦住。"""
+    inbox, out = sandbox
+    previewed = _rule_yaml(inbox, out)
+    simulate_run(previewed)
+
+    changed = _rule_yaml(inbox, out, keyword="化学")
+
+    with pytest.raises(PermissionError):
+        execute_run(changed)
+
+    assert len(list(inbox.iterdir())) == 4
+
+
+def test_execute_rejects_mismatched_token(sandbox):
+    """显式传了 token 但与 YAML 不符，也要拒绝。"""
+    inbox, out = sandbox
+    yaml_text = _rule_yaml(inbox, out)
+    simulate_run(yaml_text)
+
+    with pytest.raises(PermissionError):
+        execute_run(yaml_text, token="0000000000000000")
+
+
+def test_execute_accepts_matching_token(sandbox):
+    """预览页把 token 带到执行页，指纹一致就放行。"""
+    inbox, out = sandbox
+    yaml_text = _rule_yaml(inbox, out)
+    simulate_run(yaml_text)
+
+    result = execute_run(yaml_text, token=preview_token(yaml_text))
+    assert result.success_count == 2
+
+
+def test_preview_is_consumed_after_execution(sandbox):
+    """执行一次后预览作废：同一份规则要再执行，必须重新预览。"""
+    inbox, out = sandbox
+    yaml_text = _rule_yaml(inbox, out)
+    simulate_run(yaml_text)
+    execute_run(yaml_text)
+
+    with pytest.raises(PermissionError):
+        execute_run(yaml_text)
+
+
+def test_force_skips_preview_check(sandbox):
+    """force=True 是给脚本/测试的逃生口，必须显式写出来才能用。"""
+    inbox, out = sandbox
+
+    result = execute_run(_rule_yaml(inbox, out), force=True)
+
+    assert result.success_count == 2
 
 
 # ---------------------------------------------------------------------------
@@ -304,6 +377,35 @@ def test_recommend_rules_extension_source(tmp_path):
     assert ext_items[0]["filter_config"] == {"extension": ["pdf"]}
 
 
+def test_recommend_rules_accepts_file_info(sandbox):
+    """直接传扫描结果（list[FileInfo]）不能报错。
+
+    扫描接口返回 FileInfo，历史版本的 recommend_rules 只吃 Path，
+    成员 C 照着接口文档调用会踩
+    ``TypeError: argument should be a str or os.PathLike object``。
+    """
+    inbox, _out = sandbox
+    infos = scan_folder(inbox)
+    assert infos and isinstance(infos[0], FileInfo)
+
+    # sandbox 里「实验」只命中 2 个文件，默认 min_support=3 推不出来，这里放宽
+    suggestions = recommend_rules(infos, min_support=2)
+
+    assert suggestions, "传 FileInfo 时应能正常推荐"
+
+
+def test_recommend_rules_accepts_mixed_input(sandbox):
+    """FileInfo、Path、字符串混着传也要能处理。"""
+    inbox, _out = sandbox
+    infos = scan_folder(inbox)
+
+    mixed = [infos[0], infos[1].path, str(infos[2].path)] + [
+        info.path for info in infos[3:]
+    ]
+
+    assert recommend_rules(mixed, min_support=2) is not None
+
+
 def test_recommend_rules_empty_input():
     assert recommend_rules([]) == []
 
@@ -324,9 +426,59 @@ def test_suggestion_to_yaml_is_valid(sandbox):
     assert ok is True, message
 
 
-# ---------------------------------------------------------------------------
-# get_protected_dirs
-# ---------------------------------------------------------------------------
+def test_suggestion_to_yaml_injects_exclude_dirs(sandbox):
+    """生成的规则必须自带 exclude_dirs。
+
+    organize 自身只默认排除 .git / .svn，不排除系统目录。不注入的话，
+    一条"整理 C 盘"的规则会扫进 Windows、Program Files。
+    """
+    inbox, out = sandbox
+    files = [f.path for f in scan_folder(inbox)]
+    suggestion = recommend_rules(files, min_support=2)[0]
+
+    yaml_text = suggestion_to_yaml(
+        suggestion,
+        location=str(inbox),
+        destination=str(out),
+    )
+
+    assert "exclude_dirs:" in yaml_text
+    for name in ("Windows", "Program Files", "ProgramData", ".git", "node_modules"):
+        assert f'"{name}"' in yaml_text, f"缺少排除项 {name}"
+
+
+def test_suggestion_to_yaml_accepts_extra_exclude(sandbox):
+    """调用方可以追加要排除的目录名，例如具体的游戏库。"""
+    inbox, out = sandbox
+    files = [f.path for f in scan_folder(inbox)]
+    suggestion = recommend_rules(files, min_support=2)[0]
+
+    yaml_text = suggestion_to_yaml(
+        suggestion,
+        location=str(inbox),
+        destination=str(out),
+        exclude_dirs=["SteamLibrary"],
+    )
+
+    assert '"SteamLibrary"' in yaml_text
+    ok, message = validate_rule(yaml_text)
+    assert ok is True, message
+
+
+def test_suggestion_to_yaml_escapes_quotes(sandbox):
+    """路径里带双引号也要生成合法 YAML（原来只转义了反斜杠）。"""
+    inbox, out = sandbox
+    files = [f.path for f in scan_folder(inbox)]
+    suggestion = recommend_rules(files, min_support=2)[0]
+
+    yaml_text = suggestion_to_yaml(
+        suggestion,
+        location=str(inbox),
+        destination=str(out) + '\\带"引号"的目录',
+    )
+
+    ok, message = validate_rule(yaml_text)
+    assert ok is True, message
 
 
 def test_get_protected_dirs_returns_string_paths():

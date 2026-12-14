@@ -14,8 +14,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
+import threading
+import time
 import uuid
+from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 
@@ -30,6 +34,60 @@ _MISSING_DEPENDENCY_HINT = (
     "    pip install -r requirements.txt\n"
     "（若下载缓慢，追加：-i https://pypi.tuna.tsinghua.edu.cn/simple）"
 )
+
+# ---------------------------------------------------------------------------
+# 「先模拟后执行」的强制约束
+# ---------------------------------------------------------------------------
+# simulate_run() 结束时把 YAML 指纹记进 _PREVIEWED，execute_run() 只放行
+# 记录过的指纹。要绕过必须显式写 force=True，代码里看得见，评审也说得清。
+# ---------------------------------------------------------------------------
+
+#: 预览有效期（秒）。超时要求重新预览——规则文件可能已被改过。
+PREVIEW_TTL_SECONDS = 30 * 60
+
+#: YAML 指纹 -> 登记时间
+_PREVIEWED: dict[str, float] = {}
+_PREVIEW_LOCK = threading.Lock()
+
+
+def preview_token(yaml_content: str) -> str:
+    """返回 YAML 内容的预览指纹（sha256 前 16 位）。
+
+    成员 E 的预览页可以把它一路带到执行页；:func:`execute_run` 会校验指纹
+    与当前 YAML 是否一致——不一致说明用户在预览之后改过规则。
+    """
+    normalized = yaml_content.strip().encode("utf-8")
+    return hashlib.sha256(normalized).hexdigest()[:16]
+
+
+def _remember_preview(yaml_content: str) -> None:
+    with _PREVIEW_LOCK:
+        _PREVIEWED[preview_token(yaml_content)] = time.time()
+
+
+def _consume_preview(yaml_content: str) -> None:
+    """执行后作废这条预览记录：同一份规则要再执行，必须重新预览。"""
+    with _PREVIEW_LOCK:
+        _PREVIEWED.pop(preview_token(yaml_content), None)
+
+
+def _is_previewed(yaml_content: str) -> bool:
+    token = preview_token(yaml_content)
+    with _PREVIEW_LOCK:
+        stamp = _PREVIEWED.get(token)
+        if stamp is None:
+            return False
+        if time.time() - stamp > PREVIEW_TTL_SECONDS:
+            # 过期就清掉，避免内存里攒一堆失效指纹
+            _PREVIEWED.pop(token, None)
+            return False
+        return True
+
+
+def clear_preview_cache() -> None:
+    """清空所有预览记录（测试用）。"""
+    with _PREVIEW_LOCK:
+        _PREVIEWED.clear()
 
 
 def _load_config(yaml_content: str):
@@ -140,22 +198,55 @@ def simulate_run(
         )
 
     recorder = _run_engine(yaml_content, simulate=True)
+    # 登记这次预览：execute_run 只放行登记过的 YAML（见 preview_token 一节）
+    _remember_preview(yaml_content)
     return recorder.actions
 
 
-def execute_run(yaml_content: str) -> ExecutionResult:
-    """正式执行整理（会改动磁盘，调用前必须先 simulate_run 并让用户确认）。
+def execute_run(
+    yaml_content: str,
+    *,
+    token: str | None = None,
+    force: bool = False,
+) -> ExecutionResult:
+    """正式执行整理（会改动磁盘）。
+
+    受「先模拟后执行」约束：**必须先调用过 simulate_run() 预览同一份 YAML**，
+    否则抛 :class:`PermissionError`。执行结束后预览记录立即作废，
+    想再执行一次需要重新预览。
 
     供成员 E 的正式整理页调用。底层对应 organize 的 rule.execute(simulate=False)。
 
     Args:
         yaml_content: 规则 YAML 文本
+        token: 可选。预览页拿到的 :func:`preview_token` 值；传了就额外校验
+            一致性，防止界面把预览过的 A 规则换成 B 规则执行
+        force: 显式跳过预览校验。仅供脚本 / 测试使用，GUI 不要传
 
     Returns:
         ExecutionResult，含成功/失败计数和完整日志，供成员 D 存历史
+
+    Raises:
+        PermissionError: 没有预览过，或 token 与 YAML 不匹配
     """
+    if not force:
+        expected = preview_token(yaml_content)
+        if token is not None and token != expected:
+            raise PermissionError(
+                "token 与当前规则不一致：预览之后 YAML 被改过，请重新预览。"
+            )
+        if not _is_previewed(yaml_content):
+            raise PermissionError(
+                "拒绝执行：这份规则没有先调用 simulate_run() 预览。"
+                "「先模拟后执行」是安全约束；确需跳过请显式传 force=True。"
+            )
+
     started_at = datetime.now()
-    recorder = _run_engine(yaml_content, simulate=False)
+    try:
+        recorder = _run_engine(yaml_content, simulate=False)
+    finally:
+        # 无论成败都作废预览：磁盘状态可能已变，再执行必须重新预览
+        _consume_preview(yaml_content)
     finished_at = datetime.now()
 
     # 引擎按「文件」统计成败；这里把失败文件的动作标记出来，
@@ -195,7 +286,7 @@ def get_protected_dirs() -> list[str]:
 
 
 def recommend_rules(
-    files: list[Path],
+    files: Iterable[Path | str | FileInfo],
     min_support: int = 3,
     max_rules: int = 5,
 ) -> list[dict]:
@@ -206,11 +297,16 @@ def recommend_rules(
         name: str              规则名
         filter_config: dict    过滤器配置（organize 兼容）
         matched_files: list    命中的文件
+        matched_count: int     命中数量
         confidence: float      置信度 0~1
         reason: str            推荐理由文本
+        source: str            name / extension
+
+    ``files`` 可以直接传扫描接口返回的 ``list[FileInfo]``，也可以传
+    ``list[Path]`` 或路径字符串——内部会统一归一化，不用手动转换。
 
     Args:
-        files: 扫描到的文件列表
+        files: 扫描到的文件列表（FileInfo / Path / str 均可）
         min_support: 至少几个文件命中才推荐
         max_rules: 最多返回几条规则
 

@@ -23,7 +23,12 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from core.models import FileInfo
 
 #: 无意义的通用词，出现频率高但没有归类价值
 _STOPWORDS: frozenset[str] = frozenset(
@@ -143,15 +148,34 @@ def _select_distinct(candidates: list[tuple[str, set[Path]]]) -> list[tuple[str,
     return selected
 
 
+def _as_path(item: object) -> Path:
+    """把 Path / str / FileInfo 统一转成 Path。
+
+    扫描页产出的是 ``list[FileInfo]``，而本函数历史上只吃路径。
+    成员 C 直接把扫描结果丢进来会踩
+    ``TypeError: argument should be a str or os.PathLike object``，
+    所以这里做一层兼容：``FileInfo`` 有 ``.path`` 属性，Path 本身没有。
+
+    Args:
+        item: Path、字符串路径，或任何带 ``.path`` 属性的对象（FileInfo）
+
+    Returns:
+        归一化后的 Path
+    """
+    candidate = getattr(item, "path", item)
+    return candidate if isinstance(candidate, Path) else Path(candidate)
+
+
 def recommend_rules(
-    files: list[Path],
+    files: Iterable["Path | str | FileInfo"],
     min_support: int = 3,
     max_rules: int = 5,
 ) -> list[dict]:
     """根据文件列表推荐候选整理规则。
 
     Args:
-        files: 已扫描到的文件路径列表
+        files: 文件列表。可以直接传扫描接口拿到的 ``list[FileInfo]``，
+            也可以传 ``list[Path]`` / 路径字符串
         min_support: 至少命中多少个文件才推荐
         max_rules: 最多返回几条
 
@@ -165,7 +189,7 @@ def recommend_rules(
             reason: str            推荐理由（中文，直接展示给用户）
             source: str          "name" 或 "extension"
     """
-    paths = [Path(p) for p in files]
+    paths = [_as_path(item) for item in files]
     total = len(paths)
     if total == 0:
         return []
@@ -246,22 +270,113 @@ def recommend_rules(
     return suggestions[:max_rules]
 
 
+#: 生成规则时默认排除的目录名。
+#:
+#: 只写「名称」不写绝对路径——organize 的 ``exclude_dirs`` 是按目录名匹配的，
+#: 扫描 ``C:\`` 时 "Windows"、"Program Files" 这些子目录靠名字就能挡掉。
+#:
+#: 有意不排除 Steam 等游戏库：产品目标包含"整理下载的游戏文件"，
+#: 一上来就排除会挡掉正常需求。需要时由调用方通过 ``exclude_dirs`` 追加。
+DEFAULT_EXCLUDE_DIRS: tuple[str, ...] = (
+    # Windows 系统目录
+    "Windows",
+    "Program Files",
+    "Program Files (x86)",
+    "ProgramData",
+    "Recovery",
+    "$Recycle.Bin",
+    "System Volume Information",
+    # 版本库 / 依赖 / 缓存：整目录移走会毁掉项目
+    ".git",
+    ".svn",
+    ".hg",
+    "node_modules",
+    "__pycache__",
+    "venv",
+    ".venv",
+)
+
+
+def resolve_exclude_dirs(
+    extra: Iterable[str] | None = None,
+    include_protected: bool = False,
+) -> list[str]:
+    """汇总要写进规则的排除目录名。
+
+    默认只注入 :data:`DEFAULT_EXCLUDE_DIRS`（13 个精准的系统 / 开发目录名）。
+    ``include_protected`` 默认 **关闭**，原因是 ``get_protected_dirs()`` 返回的是
+    安装目录的绝对路径，取 basename 会得到 ``Roaming``、``Local`` 这类通用名——
+    它们会误伤用户自己的同名目录，还会让生成的 YAML 膨胀到三十多行。
+
+    真要整理系统盘时，由调用方显式传 ``include_protected=True``，
+    或直接用 ``exclude_dirs`` 传入具体要挡的目录名。
+
+    Args:
+        extra: 调用方额外指定的目录名（例如某个具体游戏的安装目录）
+        include_protected: 是否并入 ``get_protected_dirs()`` 检测到的目录名
+
+    Returns:
+        去重后的目录名列表，保持顺序
+    """
+    names: list[str] = list(DEFAULT_EXCLUDE_DIRS)
+
+    if extra:
+        names.extend(str(item) for item in extra)
+
+    if include_protected:
+        try:
+            # 延迟导入：检测要读注册表和 VDF，没必要在模块导入期跑
+            from core.protected_dirs import get_protected_dirs
+
+            for path in get_protected_dirs():
+                name = Path(path).name.strip()
+                if name:
+                    names.append(name)
+        except Exception:  # noqa: BLE001 - 检测失败不能挡住规则生成
+            pass
+
+    seen: set[str] = set()
+    result: list[str] = []
+    for name in names:
+        if name and name not in seen:
+            seen.add(name)
+            result.append(name)
+    return result
+
+
+def _yaml_exclude_block(names: list[str]) -> str:
+    """把目录名列表渲染成 location 下的 ``exclude_dirs`` 片段。"""
+    if not names:
+        return ""
+    lines = ["        exclude_dirs:"]
+    lines.extend(f'          - "{_escape(name)}"' for name in names)
+    return "\n".join(lines) + "\n"
+
+
 def suggestion_to_yaml(
     suggestion: dict,
     location: str,
     destination: str,
     action: str = "move",
+    exclude_dirs: Iterable[str] | None = None,
+    include_protected: bool = False,
 ) -> str:
     """把推荐结果拼成可直接执行 / 保存的 YAML 规则。
 
     成员 C 的「采用并编辑」按钮可以先用它生成初始文本，
     再让用户改目标目录和动作。
 
+    生成的规则**默认带 exclude_dirs**：organize 自身只排除
+    ``.git`` / ``.svn``，不排除系统目录和已安装程序，不注入的话
+    一条"整理 C 盘"的规则可能扫进 ``Windows``、``Program Files``。
+
     Args:
         suggestion: recommend_rules 返回的单项
         location: 源目录（绝对路径）
         destination: 目标目录（绝对路径）
         action: move / copy
+        exclude_dirs: 额外要排除的目录名
+        include_protected: 是否并入自动检测出的受保护目录名
 
     Returns:
         规则 YAML 文本
@@ -271,6 +386,7 @@ def suggestion_to_yaml(
     filter_name, filter_value = next(iter(suggestion["filter_config"].items()))
     filter_body = _json.dumps(filter_value, ensure_ascii=False)
     rule_name = suggestion["name"].replace('"', "'")
+    excludes = resolve_exclude_dirs(exclude_dirs, include_protected)
 
     return (
         "rules:\n"
@@ -278,6 +394,7 @@ def suggestion_to_yaml(
         "    locations:\n"
         f'      - path: "{_escape(location)}"\n'
         "        max_depth: 20\n"
+        f"{_yaml_exclude_block(excludes)}"
         "    filters:\n"
         f"      - {filter_name}: {filter_body}\n"
         "    actions:\n"
@@ -286,5 +403,9 @@ def suggestion_to_yaml(
 
 
 def _escape(text: str) -> str:
-    """YAML 双引号字符串里的反斜杠需要转义。"""
-    return str(text).replace("\\", "\\\\")
+    """YAML 双引号字符串的转义：反斜杠和双引号都要处理。
+
+    只转义反斜杠时，路径里带 ``"``（少见但合法，如某些用户自建目录名）
+    会生成非法 YAML，organize 解析直接报错。
+    """
+    return str(text).replace("\\", "\\\\").replace('"', '\\"')

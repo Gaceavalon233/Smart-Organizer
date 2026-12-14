@@ -15,8 +15,10 @@ from core.ai_advisor import (
     suggest_rules,
 )
 from core.engine_api import (
+    clear_preview_cache,
     execute_run,
     get_protected_dirs,
+    preview_token,
     recommend_rules,
     scan_folder,
     simulate_run,
@@ -41,6 +43,9 @@ __all__ = [
     "execute_run",
     "get_protected_dirs",
     "recommend_rules",
+    # 「先模拟后执行」的校验工具
+    "preview_token",
+    "clear_preview_cache",
     # 数据结构
     "FileInfo",
     "PlannedAction",

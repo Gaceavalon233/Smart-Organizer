@@ -1,5 +1,7 @@
 # 核心引擎：organize 原项目（注意包名是 organize-tool，不是 organize）
-organize-tool>=3.4.0
+# 锁死 3.4.0：core/output_recorder.py 需要解析它的输出文本来生成预览计划，
+# 官方升级若改动文案（如 "Move to ..."），预览表会直接变空。宁可不升级。
+organize-tool==3.4.0
 
 # GUI 框架（成员 B/C/D/E 用）
 PySide6>=6.6

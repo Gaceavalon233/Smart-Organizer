@@ -204,25 +204,45 @@ for p in plans:
 ### 4.4 `execute_run` — 正式执行（E / D 用）
 
 ```python
-execute_run(yaml_content: str) -> ExecutionResult
+execute_run(
+    yaml_content: str,
+    *,
+    token: str | None = None,
+    force: bool = False,
+) -> ExecutionResult
 ```
 
-- **会真的移动文件**。调用前**必须先 `simulate_run` 并把计划展示给用户确认**
+- **会真的移动文件**
+- **受「先模拟后执行」约束**：必须先 `simulate_run` 预览**同一份 YAML**，否则抛 `PermissionError`。这是代码级约束，不是口头约定。
+- 执行一次后预览记录立即作废，想再执行需要重新预览。
+- `token`：可选。传预览页拿到的 `preview_token(yaml_text)`，额外校验「预览的规则」和「执行的规则」是同一份。
+- `force=True`：只在脚本 / 测试里显式跳过校验，**GUI 不要传**。
 - 返回 `ExecutionResult`
 
 **E 的用法示例：**
 
 ```python
-from core import execute_run
+from core import execute_run, preview_token, simulate_run
 
-result = execute_run(yaml_text)
+planned = simulate_run(yaml_text)      # 1. 先预览（这一步同时登记）
+token = preview_token(yaml_text)       # 2. 记下指纹，防界面拿错规则
+# ... 用户点「确认执行」 ...
+result = execute_run(yaml_text, token=token)
 print(f"成功 {result.success_count}，失败 {result.failed_count}")
 ```
+
+**被拒绝的三种情况**（都抛 `PermissionError`，磁盘不会被改动）：
+
+| 情况 | 拦的是什么 |
+|---|---|
+| 从未 `simulate_run` 过 | 绕过预览直接删改文件 |
+| 预览后 YAML 被改过 | 用户看到的计划是 A，实际执行的是 B |
+| `token` 与 YAML 不符 | 界面把别的规则传了进来 |
 
 **D 的用法示例（存历史）：**
 
 ```python
-result = execute_run(yaml_text)
+result = execute_run(yaml_text, token=token)
 # history 表：result.task_id / started_at / finished_at / 计数 / result.log
 # history_item 表：遍历 result.actions，逐条存 source / destination / status
 ```
@@ -252,8 +272,12 @@ protected = get_protected_dirs()
 ### 4.6 `recommend_rules` — 智能推荐（C 用）
 
 ```python
-recommend_rules(files: list[Path], min_support: int = 3, max_rules: int = 5) -> list[dict]
+recommend_rules(files: Iterable[Path | str | FileInfo],
+                min_support: int = 3, max_rules: int = 5) -> list[dict]
 ```
+
+**`files` 直接传扫描结果就行**——`scan_folder()` 返回的 `list[FileInfo]`、
+`list[Path]`、路径字符串都接受，不需要手动转 `Path`。
 
 返回 dict 列表，每个 dict 字段固定：
 
@@ -261,21 +285,40 @@ recommend_rules(files: list[Path], min_support: int = 3, max_rules: int = 5) -> 
 |---|---|---|
 | `name` | `str` | 推荐规则名，如 "按实验归类" |
 | `filter_config` | `dict` | organize 兼容的过滤器配置 |
-| `matched_files` | `list` | 命中的文件列表 |
+| `matched_files` | `list[Path]` | 命中的文件列表 |
+| `matched_count` | `int` | 命中数量 |
 | `confidence` | `float` | 置信度 0~1，界面可显示成百分比 |
 | `reason` | `str` | 推荐理由，如 "检测到 4 个文件包含'实验'" |
+| `source` | `str` | `name`（按文件名）或 `extension`（按扩展名） |
 
 **C 的用法示例：**
 
 ```python
-from core import recommend_rules
-from pathlib import Path
+from core import recommend_rules, scan_folder
 
-suggestions = recommend_rules([Path("实验报告.docx"), Path("实验数据.xlsx"), ...])
-for s in suggestions:
-    # 界面卡片：s["reason"]  +  [采用并编辑] 按钮
+infos = scan_folder(folder)          # list[FileInfo]，直接传
+for s in recommend_rules(infos):
+    # 界面卡片：s["reason"] + [采用并编辑] 按钮
     # 点"采用"时把 s["filter_config"] 填进规则表单
     pass
+```
+
+**生成的规则自带安全排除名单**
+
+`suggestion_to_yaml()` 产出的 YAML 会写入 `exclude_dirs`（Windows / Program Files /
+ProgramData / `.git` / `node_modules` / `venv` 等 14 项）。
+
+organize 自身只默认排除 `.git` / `.svn`，不注入的话「整理 C 盘」这类规则会扫进系统目录。
+
+```python
+from core import suggestion_to_yaml
+
+yaml_text = suggestion_to_yaml(s, location=src, destination=dst)
+
+# 想额外挡掉某个目录（例如具体的游戏库）：
+yaml_text = suggestion_to_yaml(
+    s, location=src, destination=dst, exclude_dirs=["SteamLibrary"]
+)
 ```
 
 ---
