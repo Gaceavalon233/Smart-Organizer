@@ -16,24 +16,71 @@ import json
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal, QSize
+from PySide6.QtGui import QColor, QFontMetrics, QPainter
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QListWidget,
     QListWidgetItem,
     QMessageBox,
-    QPushButton,
+    QSizePolicy,
+    QStyle,
+    QStyledItemDelegate,
     QVBoxLayout,
     QWidget,
 )
 
+from gui.page_style import EmptyState, button, divider, label
+from smart_organizer.core.rule_manager import ACTION_LABELS, FILTER_LABELS
 from smart_organizer.core.rule_validator import validate_rule_data
+
+
+class _RuleDelegate(QStyledItemDelegate):
+    """绘制列表条目，保留原有文本供键盘搜索及屏幕阅读器使用。"""
+
+    def sizeHint(self, option, index):
+        return QSize(0, 78)
+
+    def paint(self, painter, option, index):
+        name, enabled, summary = index.data(Qt.UserRole)
+        selected = bool(option.state & QStyle.State_Selected)
+        hover = bool(option.state & QStyle.State_MouseOver)
+        box = option.rect.adjusted(1, 1, -1, -9)
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QColor("#acceef" if selected else "#e5e9f2"))
+        fill = "#f5f8fd" if hover else "#ffffff"
+        painter.setBrush(QColor("#e8f1fd" if selected else fill))
+        painter.drawRoundedRect(box, 8, 8)
+        name_box = box.adjusted(12, 10, -62, -35)
+        title = option.font
+        title.setBold(True)
+        title.setPixelSize(14)
+        painter.setFont(title)
+        painter.setPen(QColor("#1d4ed8" if selected else "#252a34"))
+        align = Qt.AlignVCenter | Qt.AlignLeft
+        painter.drawText(name_box, align, QFontMetrics(title).elidedText(name, Qt.ElideRight, name_box.width()))
+        small = option.font
+        small.setBold(False)
+        small.setPixelSize(12)
+        painter.setFont(small)
+        status_box = box.adjusted(box.width() - 53, 11, -10, -36)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor("#dcf5ee" if enabled else "#eff1f5"))
+        painter.drawRoundedRect(status_box, 5, 5)
+        painter.setPen(QColor("#13785e" if enabled else "#69768b"))
+        painter.drawText(status_box, Qt.AlignCenter, "启用" if enabled else "停用")
+        caption = box.adjusted(12, 36, -10, -8)
+        painter.setPen(QColor("#62728a"))
+        painter.drawText(caption, align, QFontMetrics(small).elidedText(summary, Qt.ElideRight, caption.width()))
+        painter.restore()
 
 
 class RuleList(QWidget):
     editRequested = Signal(dict)
     previewRequested = Signal(dict)
     rulesChanged = Signal()
+    editingEnabledChanged = Signal(bool)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -44,23 +91,58 @@ class RuleList(QWidget):
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(12)
+        heading = QHBoxLayout()
+        heading.addWidget(label("规则列表 | List"))
+        heading.addStretch()
+        self.count = label("0 条", "subtitle")
+        heading.addWidget(self.count)
+        root.addLayout(heading)
         self.list_widget = QListWidget()
+        self.list_widget.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list_widget.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
+        self.list_widget.setItemDelegate(_RuleDelegate(self.list_widget))
+        self.list_widget.setMouseTracking(True)
         self.list_widget.itemDoubleClicked.connect(self._on_double_click)
-        root.addWidget(self.list_widget)
+        self.list_widget.currentRowChanged.connect(self._update_actions)
+        root.addWidget(self.list_widget, 1)
+        self.empty = EmptyState("rules", "暂无规则", "在左侧编辑并保存，或打开 JSON 文件")
+        root.addWidget(self.empty, 1)
+        root.addWidget(divider())
 
         bar = QHBoxLayout()
-        buttons = [
-            ("打开", self._on_open),
-            ("保存", self._on_save),
-            ("编辑", self._on_edit),
-            ("删除", self._on_delete),
-            ("启用/停用", self._on_toggle),
-        ]
-        for text, slot in buttons:
-            btn = QPushButton(text)
+        bar.setSpacing(8)
+        self.edit_btn = button("编辑")
+        self.toggle_btn = button("停用")
+        self.delete_btn = button("删除", "danger")
+        for btn, slot in ((self.edit_btn, self._on_edit), (self.toggle_btn, self._on_toggle),
+                          (self.delete_btn, self._on_delete)):
             btn.clicked.connect(slot)
-            bar.addWidget(btn)
+            bar.addWidget(btn, 1)
         root.addLayout(bar)
+        files = QHBoxLayout()
+        self.open_btn = button("打开 JSON")
+        self.open_btn.clicked.connect(self._on_open)
+        self.save_btn = button("保存 JSON")
+        self.save_btn.clicked.connect(self._on_save)
+        files.addWidget(self.open_btn)
+        files.addWidget(self.save_btn)
+        root.addLayout(files)
+        self._update_actions()
+
+    def is_editing(self) -> bool:
+        return self._editing_index is not None
+
+    def _update_actions(self) -> None:
+        count = len(self._rules)
+        self.count.setText(f"{count} 条")
+        self.list_widget.setVisible(count > 0)
+        self.empty.setVisible(count == 0)
+        rule = self._current_rule()
+        for btn in (self.edit_btn, self.toggle_btn, self.delete_btn):
+            btn.setEnabled(rule is not None)
+        self.toggle_btn.setText("启用" if rule and not rule.get("enabled", True) else "停用")
 
     # ---------------- 内部 ----------------
     def _selected_index(self) -> int | None:
@@ -68,12 +150,19 @@ class RuleList(QWidget):
         return row if 0 <= row < len(self._rules) else None
 
     def _summary(self, rule: dict[str, Any]) -> str:
-        status = "启用" if rule.get("enabled", True) else "停用"
-        filters = ", ".join(
-            str(f.get("type", "?")) for f in rule.get("filters", [])
+        filters = "、".join(
+            FILTER_LABELS.get(f["type"], f["type"]) for f in rule.get("filters", []) if "type" in f
         ) or "全部文件"
-        actions = ", ".join(str(a.get("type", "?")) for a in rule.get("actions", []))
-        return f"{rule.get('name') or '(未命名)'}  [{status}]\n  筛选: {filters}  ->  动作: {actions}"
+        actions = "、".join(
+            ACTION_LABELS.get(a["type"], a["type"]) for a in rule.get("actions", []) if "type" in a
+        )
+        conditions = rule.get("filters", [])
+        if len(conditions) == 1 and conditions[0].get("type") == "extension":
+            extensions = conditions[0].get("value")
+            if isinstance(extensions, list) and extensions:
+                prefix = "排除 " if conditions[0].get("negate") else ""
+                filters = prefix + "、".join(str(ext).upper() for ext in extensions)
+        return f"{filters} · {actions}"
 
     def _refresh(self, select_row: int | None = None) -> None:
         """重建列表；默认保留当前选中行，避免点「启用/停用」后选中丢失。"""
@@ -81,10 +170,17 @@ class RuleList(QWidget):
             select_row = self.list_widget.currentRow()
         self.list_widget.clear()
         for rule in self._rules:
-            item = QListWidgetItem(self._summary(rule))
+            name = str(rule.get("name") or "未命名规则")
+            enabled = rule.get("enabled", True)
+            status = "启用" if enabled else "停用"
+            summary = self._summary(rule)
+            item = QListWidgetItem(f"[{status}]  {name}\n{summary}")
+            item.setData(Qt.UserRole, (name, enabled, summary))
+            item.setToolTip(item.text())
             self.list_widget.addItem(item)
         if select_row is not None and 0 <= select_row < len(self._rules):
             self.list_widget.setCurrentRow(select_row)
+        self._update_actions()
         self.rulesChanged.emit()
 
     def _current_rule(self) -> dict[str, Any] | None:
@@ -145,6 +241,8 @@ class RuleList(QWidget):
         if rule is None:
             return
         rule["enabled"] = not rule.get("enabled", True)
+        if self._editing_index == self._selected_index():
+            self.editingEnabledChanged.emit(rule["enabled"])
         self._refresh()
 
     # ---------------- 公共 API ----------------
@@ -181,8 +279,9 @@ class RuleList(QWidget):
             self._rules[self._editing_index] = rule
         else:
             self._rules.append(rule)
+        selected = self._editing_index if self.is_editing() else len(self._rules) - 1
         self._editing_index = None
-        self._refresh()
+        self._refresh(selected)
         return True
 
     def new_rule(self) -> None:

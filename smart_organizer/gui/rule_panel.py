@@ -21,14 +21,13 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QFileDialog,
     QMessageBox,
-    QPushButton,
-    QVBoxLayout,
     QWidget,
 )
 
 from smart_organizer.core.rule_manager import rule_to_dict
 from smart_organizer.core.rule_validator import validate_rule_data
 
+from gui.page_style import Card, button, divider, label, page_layout
 from .rule_editor import RuleEditor
 from .rule_list import RuleList
 
@@ -47,28 +46,55 @@ class RulePanel(QWidget):
 
         # 一条龙的数据流：列表选中 -> 编辑器；编辑器变化 / 列表变化 -> 对外信号
         self.rule_list.editRequested.connect(self.editor.set_rule_data)
+        self.rule_list.editingEnabledChanged.connect(self.editor.enabled_check.setChecked)
         self.editor.ruleDataChanged.connect(self.ruleDataChanged)
         self.rule_list.rulesChanged.connect(self.rulesChanged)
 
-        left = QWidget()
-        left_layout = QVBoxLayout(left)
-        left_layout.addWidget(self.editor, stretch=1)
-
-        button_row = QHBoxLayout()
-        self.save_current_btn = QPushButton("保存当前规则到列表")
-        self.save_current_btn.clicked.connect(self.save_current_rule)
-        self.new_rule_btn = QPushButton("新建规则")
-        self.new_rule_btn.clicked.connect(self.new_rule)
-        self.export_btn = QPushButton("导出 YAML 给引擎")
+        root = page_layout(self)
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        top.addWidget(label("规则管理 | Rules", "title"))
+        top.addStretch()
+        top.addWidget(self.rule_list.open_btn)
+        top.addWidget(self.rule_list.save_btn)
+        self.export_btn = button("导出 YAML")
         self.export_btn.clicked.connect(self._on_export)
-        button_row.addWidget(self.save_current_btn)
-        button_row.addWidget(self.new_rule_btn)
-        button_row.addWidget(self.export_btn)
-        left_layout.addLayout(button_row)
+        top.addWidget(self.export_btn)
+        root.addLayout(top)
 
-        root = QHBoxLayout(self)
-        root.addWidget(left, stretch=3)
-        root.addWidget(self.rule_list, stretch=2)
+        left = Card()
+        left.body.addWidget(self.editor, 1)
+        left.body.addWidget(divider())
+        footer = QHBoxLayout()
+        self.new_rule_btn = button("新建规则")
+        self.new_rule_btn.clicked.connect(self.new_rule)
+        footer.addWidget(self.new_rule_btn)
+        footer.addStretch()
+        footer.addWidget(self.editor.check_btn)
+        self.save_current_btn = button("保存到列表", "primary")
+        self.save_current_btn.clicked.connect(self.save_current_rule)
+        footer.addWidget(self.save_current_btn)
+        left.body.addLayout(footer)
+
+        right = Card()
+        right.body.addWidget(self.rule_list)
+        columns = QHBoxLayout()
+        columns.setSpacing(14)
+        columns.addWidget(left, 2)
+        columns.addWidget(right, 1)
+        root.addLayout(columns, 1)
+        self.rule_list.editRequested.connect(self._show_editing)
+        self.rule_list.rulesChanged.connect(self._update_save_button)
+        self._update_save_button()
+
+    def _show_editing(self, _rule: dict) -> None:
+        self.editor.show_form()
+        self._update_save_button()
+
+    def _update_save_button(self) -> None:
+        editing = self.rule_list.is_editing()
+        self.save_current_btn.setText("更新规则" if editing else "保存到列表")
+        self.export_btn.setEnabled(self.rule_list.list_widget.count() > 0)
 
     # ---------------- 给成员 A / B 的公开接口 ----------------
     def current_rule_data(self) -> dict[str, Any]:
@@ -83,14 +109,14 @@ class RulePanel(QWidget):
         """把左侧规则写入右侧列表；校验失败时返回 False。"""
         ok = self.rule_list.upsert_rule(self.current_rule_data())
         if ok:
-            self.editor.status_label.setText(
-                "已保存到规则列表；可继续用右侧「保存」写入 JSON 文件。"
-            )
+            self.editor.show_status("已保存到列表。点击「保存 JSON」可写入文件。")
         return ok
 
     def new_rule(self) -> None:
         """清空编辑状态，准备新建一条规则。"""
         self.rule_list.new_rule()
+        self._update_save_button()
+        self.editor.show_form()
         self.editor.set_rule_data(
             {
                 "name": "",
