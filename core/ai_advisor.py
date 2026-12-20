@@ -53,8 +53,22 @@ logger = logging.getLogger(__name__)
 #: 项目根目录（core/ 的上一级）
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
+
+def default_config_path() -> Path:
+    """用户配置默认放应用数据目录，不写在程序目录里。
+
+    Windows 下是 ``%APPDATA%\\SmartOrganizer\\ai_config.json``——安装到
+    Program Files 或交给别人用时，程序目录可能没有写权限，放 APPDATA 更稳。
+    环境变量缺失（Mac/Linux 跑源码）时退回仓库的 ``config/`` 目录。
+    """
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        return Path(appdata) / "SmartOrganizer" / "ai_config.json"
+    return PROJECT_ROOT / "config" / "ai_config.json"
+
+
 #: 默认配置文件位置；不存在时等同于 provider = "local"
-DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config" / "ai_config.json"
+DEFAULT_CONFIG_PATH = default_config_path()
 
 #: 环境变量前缀，优先级高于配置文件，便于临时切模型
 ENV_PREFIX = "SMART_ORGANIZER_AI_"
@@ -120,6 +134,25 @@ def load_config(path: str | Path | None = None) -> AIConfig:
     cfg.api_key = os.getenv(ENV_PREFIX + "API_KEY", cfg.api_key)
     cfg.model = os.getenv(ENV_PREFIX + "MODEL", cfg.model)
     return cfg
+
+
+def save_config(cfg: AIConfig, path: str | Path | None = None) -> Path:
+    """把配置写进 JSON 文件（目录不存在时自动创建）。
+
+    界面「AI 设置」调用它保存用户填写的 provider / base_url / api_key / model；
+    ``api_key`` 只落盘到本机，不进仓库、不打包。
+    """
+    target = Path(path) if path else DEFAULT_CONFIG_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "provider": str(cfg.provider or "local"),
+        "base_url": str(cfg.base_url or ""),
+        "api_key": str(cfg.api_key or ""),
+        "model": str(cfg.model or ""),
+        "timeout": int(cfg.timeout or 20),
+    }
+    target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return target
 
 
 # ---------------------------------------------------------------------------
@@ -397,5 +430,6 @@ def _fallback(
     return rules
 
 
-#: ``load_config`` 的别名：从 core 包外部导入时语义更清楚
+#: ``load_config`` / ``save_config`` 的别名：从 core 包外部导入时语义更清楚
 load_ai_config = load_config
+save_ai_config = save_config

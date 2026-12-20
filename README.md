@@ -30,7 +30,7 @@ pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 2. 装完从桌面或开始菜单的「Smart Organizer」启动，无需安装 Python 或配置依赖。
 3. 卸载：设置 → 应用 → Smart Organizer。规则和历史记录在 `%APPDATA%\SmartOrganizer\`，卸载不会删。
 4. 首次启动若提示「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」（未购买数字签名证书，正常现象）。
-5. 若要用 AI 规则推荐，把 `config/ai_config.json`（含自己的 API Key）放到程序目录的 `config/` 下（绿色版为 `_internal/config/`）；密钥文件不要提交到仓库。
+5. 若要用 AI 规则推荐（大模型版），在软件「规则管理」页点「⚙」填接口地址 / API Key / 模型，保存到 `%APPDATA%\SmartOrganizer\ai_config.json`；不填会自动走本地推荐（离线可用），密钥不要提交到仓库。
 
 开发用绿色版可跑 `scripts/build_exe.py` 生成到 `dist/SmartOrganizer/`，整个目录一起拷，缺 `_internal/` 会启动失败。
 

@@ -17,7 +17,9 @@ from core.ai_advisor import (
     MockAdvisor,
     OpenAIAdvisor,
     build_advisor,
+    default_config_path,
     load_config,
+    save_config,
     suggest_rules,
 )
 
@@ -66,6 +68,30 @@ def test_env_var_overrides_file(tmp_path, monkeypatch):
     cfg_file.write_text('{"provider": "local", "model": "x"}', encoding="utf-8")
     monkeypatch.setenv("SMART_ORGANIZER_AI_PROVIDER", "mock")
     assert load_config(cfg_file).provider == "mock"
+
+
+def test_save_config_roundtrip(tmp_path):
+    cfg = AIConfig(
+        provider="openai",
+        base_url="https://api.deepseek.com/v1",
+        api_key="sk-test",
+        model="deepseek-chat",
+        timeout=15,
+    )
+    path = save_config(cfg, tmp_path / "sub" / "ai_config.json")
+    assert path.exists()
+    loaded = load_config(path)
+    assert loaded.provider == "openai"
+    assert loaded.api_key == "sk-test"
+    assert loaded.model == "deepseek-chat"
+    assert loaded.timeout == 15
+
+
+def test_default_config_path_prefers_appdata(monkeypatch, tmp_path):
+    monkeypatch.setenv("APPDATA", str(tmp_path / "AppDataRoaming"))
+    path = default_config_path()
+    assert path.parent.name == "SmartOrganizer"
+    assert path.name == "ai_config.json"
 
 
 # ---------------------------------------------------------------------------

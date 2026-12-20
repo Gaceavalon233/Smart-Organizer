@@ -1,5 +1,5 @@
 {
-  "_说明": "复制本文件为 config/ai_config.json 后填写；config/ai_config.json 已在 .gitignore 中，不会被提交。不填也能用，程序默认走本地推荐（不联网）。",
+  "_说明": "软件的 AI 设置在「规则管理」页点 ⚙ 填写，保存到 %APPDATA%\\SmartOrganizer\\ai_config.json（Windows）；跑源码时也可以复制本文件为仓库根目录 config/ai_config.json。配置含 api_key 已在 .gitignore 中，不会被提交。不填也能用，程序默认走本地推荐（不联网）。",
   "_可用 provider": "local（本地分词统计，默认） / mock（固定示例，界面联调） / openai（任何兼容 OpenAI /chat/completions 的服务）",
 
   "provider": "local",

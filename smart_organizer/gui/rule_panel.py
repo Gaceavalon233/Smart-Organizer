@@ -8,15 +8,20 @@
 
 面板已经接好"编辑 -> 校验 -> 保存到列表"的数据流，并提供
 :meth:`rules` / :meth:`export_yaml` 供执行端（成员 A）取用。
+
+AI 推荐：主窗口在扫描完成后调 :meth:`set_scan_context`，把文件列表和目录
+带过来；用户点「AI 推荐」时在后台线程跑 ``core.ai_advisor.suggest_rules``，
+弹窗展示候选规则，点「采用并编辑」自动填充编辑器（动作留给用户补）。
 """
 
 from __future__ import annotations
 
+import traceback
 from pathlib import Path
 from typing import Any
 
 import yaml
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QFileDialog,
@@ -28,8 +33,29 @@ from smart_organizer.core.rule_manager import rule_to_dict
 from smart_organizer.core.rule_validator import validate_rule_data
 
 from gui.page_style import Card, button, divider, label, page_layout
+from .ai_settings_dialog import AISettingsDialog
+from .ai_suggest_dialog import SuggestDialog
 from .rule_editor import RuleEditor
 from .rule_list import RuleList
+
+
+class _SuggestWorker(QThread):
+    """在后台线程跑 AI 推荐，避免大模型慢时卡死界面。"""
+
+    succeeded = Signal(list)
+    failed = Signal(str)
+
+    def __init__(self, files: list, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._files = files
+
+    def run(self) -> None:
+        try:
+            from core.ai_advisor import suggest_rules
+
+            self.succeeded.emit(suggest_rules(self._files))
+        except Exception as exc:  # noqa: BLE001 - 推荐失败不阻断界面
+            self.failed.emit(f"{exc}\n{traceback.format_exc(limit=3)}")
 
 
 class RulePanel(QWidget):
@@ -46,6 +72,11 @@ class RulePanel(QWidget):
         self.editor = RuleEditor()
         self.rule_list = RuleList()
 
+        #: 最近一次扫描的文件列表 / 目录（AI 推荐的数据源）
+        self._scanned_files: list = []
+        self._scan_folder: str = ""
+        self._worker: _SuggestWorker | None = None
+
         # 一条龙的数据流：列表选中 -> 编辑器；编辑器变化 / 列表变化 -> 对外信号
         self.rule_list.editRequested.connect(self.editor.set_rule_data)
         self.rule_list.editingEnabledChanged.connect(self.editor.enabled_check.setChecked)
@@ -57,6 +88,17 @@ class RulePanel(QWidget):
         top.setSpacing(8)
         top.addWidget(label("规则管理 | Rules", "title"))
         top.addStretch()
+        self.ai_suggest_btn = button("✨ AI 推荐 | AI Suggest")
+        self.ai_suggest_btn.setToolTip(
+            "根据最近扫描的文件推荐整理规则 | Suggest rules from your last scan"
+        )
+        self.ai_suggest_btn.clicked.connect(self._on_ai_suggest)
+        top.addWidget(self.ai_suggest_btn)
+        self.ai_settings_btn = button("⚙", "secondary")
+        self.ai_settings_btn.setFixedWidth(38)
+        self.ai_settings_btn.setToolTip("AI 设置 | AI Settings")
+        self.ai_settings_btn.clicked.connect(self._on_ai_settings)
+        top.addWidget(self.ai_settings_btn)
         top.addWidget(self.rule_list.open_btn)
         top.addWidget(self.rule_list.save_btn)
         self.export_btn = button("导出 YAML | Export YAML")
@@ -105,6 +147,15 @@ class RulePanel(QWidget):
         self.next_btn.setVisible(has_rules)
 
     # ---------------- 给成员 A / B 的公开接口 ----------------
+    def set_scan_context(self, files: list, folder: str) -> None:
+        """记录最近扫描的文件列表与目录（主窗口在扫描完成后调用）。"""
+        self._scanned_files = list(files or [])
+        self._scan_folder = str(folder or "")
+        self.ai_suggest_btn.setToolTip(
+            f"根据最近扫描的 {len(self._scanned_files)} 个文件推荐规则"
+            " | Suggest rules from your last scan"
+        )
+
     def current_rule_data(self) -> dict[str, Any]:
         """左侧当前正在编辑的 rule_data（含执行参数，不含 YAML）。"""
         return self.editor.get_rule_data()
@@ -189,6 +240,77 @@ class RulePanel(QWidget):
         return text
 
     # ---------------- 内部槽 ----------------
+    def _on_ai_settings(self) -> None:
+        AISettingsDialog(self).exec()
+
+    def _on_ai_suggest(self) -> None:
+        if not self._scanned_files:
+            QMessageBox.information(
+                self,
+                "还没有扫描数据 | No Scan Data",
+                "请先在「文件扫描 | Scan」页完成一次扫描，再来点 AI 推荐。\n"
+                "AI 推荐会根据扫描到的文件名给出整理建议。",
+            )
+            return
+        if self._worker is not None and self._worker.isRunning():
+            return
+
+        self.ai_suggest_btn.setEnabled(False)
+        self.ai_suggest_btn.setText("分析中… | Analyzing…")
+        self._worker = _SuggestWorker(self._scanned_files, self)
+        self._worker.succeeded.connect(self._on_suggest_done)
+        self._worker.failed.connect(self._on_suggest_failed)
+        self._worker.finished.connect(self._on_suggest_finished)
+        self._worker.start()
+
+    def _on_suggest_finished(self) -> None:
+        self.ai_suggest_btn.setEnabled(True)
+        self.ai_suggest_btn.setText("✨ AI 推荐 | AI Suggest")
+
+    def _on_suggest_failed(self, message: str) -> None:
+        QMessageBox.warning(self, "AI 推荐失败 | AI Suggestion Failed", message)
+
+    def _on_suggest_done(self, suggestions: list) -> None:
+        dialog = SuggestDialog(suggestions, self)
+        dialog.suggestionAccepted.connect(self._apply_suggestion)
+        dialog.exec()
+
+    def _apply_suggestion(self, suggestion: dict[str, Any]) -> None:
+        """把推荐结果填进编辑器：名称 / 筛选 / 扫描目录自动填，动作留给用户补。"""
+        filters: list[dict[str, Any]] = []
+        for key, value in (suggestion.get("filter_config") or {}).items():
+            if key == "extension" and isinstance(value, list):
+                filters.append(
+                    {"type": "extension", "value": [str(v).lstrip(".") for v in value]}
+                )
+            elif key == "name" and isinstance(value, dict):
+                contains = value.get("contains")
+                if isinstance(contains, list):
+                    contains = ",".join(str(c) for c in contains)
+                filters.append({"type": "name", "value": {"contains": str(contains or "")}})
+            elif key == "size":
+                filters.append({"type": "size", "value": value})
+
+        location = self._scan_folder or self.editor.location_edit.text().strip()
+        self.editor.show_form()
+        self.editor.set_rule_data(
+            {
+                "name": str(suggestion.get("name", "")),
+                "location": [location] if location else [],
+                "subfolders": True,
+                "targets": "files",
+                "filters": filters,
+                "filter_mode": "all",
+                "actions": [],
+                "enabled": True,
+                "confirm_before_run": True,
+            }
+        )
+        self.editor.show_status(
+            "已填好名称与筛选条件，请在下方补一个执行动作 | "
+            "Name and filters filled. Add an action below.",
+        )
+
     def _on_export(self) -> None:
         try:
             self.export_yaml()  # 先校验，避免用户选完文件才报错

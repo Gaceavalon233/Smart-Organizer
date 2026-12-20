@@ -174,14 +174,19 @@ class MainWindow(QMainWindow):
         self.step_bar.set_current_page(index)
 
     def _on_scan_finished(self, files: list, folder: str, _scan_time: str) -> None:
-        """扫描完成：步骤条打勾，并把扫描目录带进规则页。"""
+        """扫描完成：步骤条打勾、目录预填规则页、把文件列表交给 AI 推荐。"""
         self.step_bar.set_done(0, True)
         rule_panel = getattr(self, "rule_panel", None)
-        if rule_panel is not None and folder:
-            try:
-                rule_panel.prefill_location(folder)
-            except Exception as exc:  # noqa: BLE001 - 预填失败不影响扫描结果
-                print(f"[警告] 扫描目录预填规则页失败：{exc}", file=sys.stderr)
+        if rule_panel is None:
+            return
+        try:
+            rule_panel.prefill_location(folder)
+        except Exception as exc:  # noqa: BLE001 - 预填失败不影响扫描结果
+            print(f"[警告] 扫描目录预填规则页失败：{exc}", file=sys.stderr)
+        try:
+            rule_panel.set_scan_context(files, folder)
+        except Exception as exc:  # noqa: BLE001 - AI 数据源失败不影响其他功能
+            print(f"[警告] 扫描结果同步 AI 推荐失败：{exc}", file=sys.stderr)
 
     def _sync_rule_step(self) -> None:
         rule_panel = getattr(self, "rule_panel", None)
