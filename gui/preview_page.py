@@ -238,7 +238,7 @@ class PreviewPage(QWidget):
         self._status_label.setObjectName("status")
         bottom.addWidget(self._status_label, 1)
 
-        # 流程引导：失败/无命中时回规则页，执行完去看历史
+        # 流程引导：失败/无命中时回规则页；执行完给一个可选的「查看历史」入口
         self._goto_rules_button = QPushButton("改规则 | Edit Rules")
         self._goto_rules_button.clicked.connect(lambda: self.goto_page.emit(2))
         self._goto_rules_button.setVisible(False)

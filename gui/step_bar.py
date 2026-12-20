@@ -1,11 +1,12 @@
-"""顶部流程步骤条：扫描 → 建规则 → 预览 → 历史。
+"""顶部流程步骤条：扫描 → 建规则 → 预览。
 
 页面是五个独立 tab，用户容易不知道下一步该干什么。步骤条固定显示在
 内容区最上方：当前所在步骤高亮、已经完成的步骤打勾，点任意一步可以直接
 跳到对应页面（主窗口连 ``stepClicked`` 切页）。
 
-约定：``set_current_page`` 接收的是主窗口的页面索引（0..4），
-首页（0）不属于流程步骤，不点亮任何一步。
+约定：流程只有三步，**历史不是流程的一步**——它是随时可查的记录页，
+用侧栏或预览页里的「查看历史」进入。首页（0）、历史（4）不属于流程，
+停留在这些页面时不点亮任何一步。
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 
 class StepBar(QWidget):
-    """四步流程条：1 扫描 → 2 建规则 → 3 预览 → 4 历史。"""
+    """三步流程条：1 扫描 → 2 建规则 → 3 预览。"""
 
     #: 点击某一步时发出，参数是对应的页面索引
     stepClicked = Signal(int)
@@ -25,7 +26,6 @@ class StepBar(QWidget):
         ("扫描", "Scan", 1),
         ("建规则", "Rules", 2),
         ("预览", "Preview", 3),
-        ("历史", "History", 4),
     )
 
     _STYLES = {
@@ -89,7 +89,7 @@ class StepBar(QWidget):
         self._refresh()
 
     def set_done(self, step_index: int, done: bool = True) -> None:
-        """标记第 step_index 步（0..3）是否已完成。"""
+        """标记第 step_index 步（0..2）是否已完成。"""
         if 0 <= step_index < len(self._done) and self._done[step_index] != done:
             self._done[step_index] = done
             self._refresh()

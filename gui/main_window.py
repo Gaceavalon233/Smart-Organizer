@@ -151,7 +151,7 @@ class MainWindow(QMainWindow):
             self.preview_page.execute_finished.connect(
                 lambda _result: history_page.refresh()
             )
-        # 执行成功：步骤条「预览」「历史」两步打勾（历史页缺失也要生效）
+        # 执行成功：步骤条「预览」打勾（流程到此结束；历史是可选查看）
         self.preview_page.execute_finished.connect(self._on_execute_finished)
 
         # 预览/无命中/失败时的页面引导
@@ -191,7 +191,6 @@ class MainWindow(QMainWindow):
 
     def _on_execute_finished(self, _result: object) -> None:
         self.step_bar.set_done(2, True)
-        self.step_bar.set_done(3, True)
 
     # ------------------------------------------------------------------ #
     # 侧边导航
