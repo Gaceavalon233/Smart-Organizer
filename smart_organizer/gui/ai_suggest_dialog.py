@@ -127,7 +127,10 @@ class SuggestDialog(QDialog):
 
         count = int(item.get("matched_count", 0) or 0)
         confidence = float(item.get("confidence", 0) or 0)
-        meta = QLabel(f"命中 {count} 个文件 · 置信度 {confidence:.0%} | {count} file(s), {confidence:.0%}")
+        meta = QLabel(
+            f"命中 {count} 个文件 · 置信度 {confidence:.0%}"
+            f" | Hits {count} file(s) · Confidence {confidence:.0%}"
+        )
         meta.setStyleSheet("color: #6b7280; font-size: 12px;")
         lay.addWidget(meta)
 
