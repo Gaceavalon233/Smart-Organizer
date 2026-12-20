@@ -271,9 +271,38 @@ class RulePanel(QWidget):
         QMessageBox.warning(self, "AI 推荐失败 | AI Suggestion Failed", message)
 
     def _on_suggest_done(self, suggestions: list) -> None:
+        for suggestion in suggestions:
+            self._resolve_matched_files(suggestion)
         dialog = SuggestDialog(suggestions, self)
         dialog.suggestionAccepted.connect(self._apply_suggestion)
         dialog.exec()
+
+    def _resolve_matched_files(self, suggestion: dict[str, Any]) -> None:
+        """大模型只返回筛选条件、不返回命中文件，这里在本地扫描结果里实算一遍，
+        让弹窗能显示「命中 N 个文件」，也让采用时心里有数。"""
+        if suggestion.get("matched_files") or not suggestion.get("filter_config"):
+            return
+        cfg = suggestion["filter_config"]
+        exts = cfg.get("extension") or []
+        exts = [str(e).lower().lstrip(".") for e in exts]
+        name_cfg = cfg.get("name") or {}
+        contains = name_cfg.get("contains")
+        if isinstance(contains, str):
+            keywords = [contains]
+        elif isinstance(contains, list):
+            keywords = [str(k) for k in contains]
+        else:
+            keywords = []
+        matched: list[Path] = []
+        for f in self._scanned_files:
+            p = Path(str(f))
+            if exts and p.suffix.lower().lstrip(".") not in exts:
+                continue
+            if keywords and not any(k in p.name for k in keywords):
+                continue
+            matched.append(p)
+        suggestion["matched_files"] = matched
+        suggestion["matched_count"] = len(matched)
 
     def _apply_suggestion(self, suggestion: dict[str, Any]) -> None:
         """把推荐结果填进编辑器：名称 / 筛选 / 扫描目录自动填，动作留给用户补。"""
