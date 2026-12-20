@@ -24,6 +24,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -31,6 +32,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 ISS = ROOT / "scripts" / "installer.iss"
 DIST = ROOT / "dist" / "SmartOrganizer"
+README_SRC = ROOT / "scripts" / "README_dist.txt"
+README_DST = DIST / "README.txt"
 
 
 def find_iscc() -> Path | None:
@@ -49,6 +52,10 @@ def main() -> int:
     if not (DIST / "SmartOrganizer.exe").exists():
         print(f"找不到 {DIST / 'SmartOrganizer.exe'}，先跑 scripts/build_exe.py")
         return 1
+
+    if README_SRC.exists():
+        shutil.copyfile(README_SRC, README_DST)
+        print(f"说明文件已写入：{README_DST}")
 
     iscc = find_iscc()
     if iscc is None:
