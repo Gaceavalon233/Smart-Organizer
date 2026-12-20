@@ -23,6 +23,17 @@ from PySide6.QtWidgets import (
 from core import scan_folder
 from core.models import FileInfo
 
+#: 文件分类的中英显示（数据层仍用中文）
+_CATEGORY_BI = {
+    "图片": "图片 | Image",
+    "文档": "文档 | Doc",
+    "音视频": "音视频 | Media",
+    "压缩包": "压缩包 | Archive",
+    "代码": "代码 | Code",
+    "程序": "程序 | App",
+    "其他": "其他 | Other",
+}
+
 
 def format_size(num_bytes: int) -> str:
     """字节数 → 人类可读字符串（B/KB/MB/GB/TB）。"""
@@ -70,6 +81,8 @@ class ScanPage(QWidget):
     # 2. folder：扫描目录
     # 3. scan_time：扫描完成时间
     scan_finished = Signal(list, str, str)
+    #: 用户点「下一步：建规则」时发出，主窗口负责切页
+    next_requested = Signal()
 
     _COLUMNS = [
     "文件名 | File Name",
@@ -211,12 +224,18 @@ class ScanPage(QWidget):
 
         layout.addLayout(ctrl_row)
 
-        # 状态提示
+        # 状态提示 + 下一步引导
+        status_row = QHBoxLayout()
         self.status_label = QLabel(
     "请选择目录 | Please select a folder"
 )
         self.status_label.setObjectName("status")
-        layout.addWidget(self.status_label)
+        status_row.addWidget(self.status_label, 1)
+        self.next_btn = QPushButton("下一步：建规则 → | Next: Rules")
+        self.next_btn.setVisible(False)
+        self.next_btn.clicked.connect(lambda: self.next_requested.emit())
+        status_row.addWidget(self.next_btn)
+        layout.addLayout(status_row)
 
         # 结果表格
         self.table = QTableWidget(0, len(self._COLUMNS))
@@ -266,7 +285,7 @@ class ScanPage(QWidget):
 
         folder = QFileDialog.getExistingDirectory(
             self,
-            "选择扫描目录",
+            "选择扫描目录 | Choose Folder",
             start
         )
 
@@ -280,7 +299,7 @@ class ScanPage(QWidget):
         folder = self.dir_edit.text().strip()
 
         if not folder:
-            self.status_label.setText("请先选择目录")
+            self.status_label.setText("请先选择目录 | Please select a folder first")
             return
 
         # 保存本次扫描路径
@@ -288,6 +307,7 @@ class ScanPage(QWidget):
 
         # 清空旧结果
         self.table.setRowCount(0)
+        self.next_btn.setVisible(False)
 
         self.scan_btn.setEnabled(False)
         self.status_label.setText(
@@ -322,7 +342,7 @@ class ScanPage(QWidget):
             name_item.setToolTip(str(info.path))
 
             # 文件类型
-            type_item = QTableWidgetItem(info.category)
+            type_item = QTableWidgetItem(_CATEGORY_BI.get(info.category, info.category))
             type_item.setToolTip(info.extension)
 
             # 文件大小
@@ -353,7 +373,8 @@ class ScanPage(QWidget):
             ):
                 self.table.setItem(row, col, item)
 
-        self.status_label.setText(f"扫描完成：共 {len(files)} 个文件")
+        self.status_label.setText(f"扫描完成：共 {len(files)} 个文件 | Scan done: {len(files)} file(s)")
+        self.next_btn.setVisible(True)
         # Signal 声明了 (list, str, str) 三个参数，必须一次全传。
         # 只 emit(files) 会抛 TypeError，首页统计/扫描路径/扫描时间全都刷不出来。
         self.scan_finished.emit(
@@ -363,7 +384,7 @@ class ScanPage(QWidget):
         )
 
     def _on_failed(self, message: str) -> None:
-        self.status_label.setText(f"扫描失败：{message}")
+        self.status_label.setText(f"扫描失败 | Scan failed: {message}")
 
     def _on_finished(self) -> None:
         self.scan_btn.setEnabled(True)

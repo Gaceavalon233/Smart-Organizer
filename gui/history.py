@@ -43,8 +43,14 @@ from core.history_service import delete_history, get_history, get_history_detail
 from database.db_manager import DbManager, get_db
 from gui.page_style import Card, EmptyState, button, label, page_layout
 
-_ACTIONS = {"move": "移动", "copy": "复制", "delete": "删除", "rename": "重命名"}
-_STATUSES = {"success": "成功", "failed": "失败", "skipped": "跳过", "pending": "待执行"}
+_ACTIONS = {
+    "move": "移动 | Move", "copy": "复制 | Copy",
+    "delete": "删除 | Delete", "rename": "重命名 | Rename",
+}
+_STATUSES = {
+    "success": "成功 | OK", "failed": "失败 | Fail",
+    "skipped": "跳过 | Skip", "pending": "待执行 | Pending",
+}
 
 
 #: 状态 → 显示颜色（成功绿、失败红、跳过灰）
@@ -117,10 +123,10 @@ class HistoryPage(QWidget):
         top.addStretch()
         self.rule_filter = QComboBox()
         self.rule_filter.setFixedWidth(176)
-        self.rule_filter.setAccessibleName("按规则筛选")
+        self.rule_filter.setAccessibleName("按规则筛选 | Filter by rule")
         self.rule_filter.currentIndexChanged.connect(self._on_filter_changed)
         top.addWidget(self.rule_filter)
-        refresh_btn = button("刷新")
+        refresh_btn = button("刷新 | Refresh")
         refresh_btn.clicked.connect(self.refresh)
         top.addWidget(refresh_btn)
         root.addLayout(top)
@@ -149,19 +155,23 @@ class HistoryPage(QWidget):
         head = QHBoxLayout()
         head.addWidget(label("整理记录 | Recent Tasks"))
         head.addStretch()
-        head.addWidget(label("最近 50 条", "subtitle"))
+        head.addWidget(label("最近 50 条 | Latest 50", "subtitle"))
         head.addSpacing(8)
-        self.delete_btn = button("删除记录", "danger")
+        self.delete_btn = button("删除记录 | Delete", "danger")
         self.delete_btn.clicked.connect(self._on_delete_clicked)
         head.addWidget(self.delete_btn)
         history.body.addLayout(head)
         self.table = self._table(
-            ["执行时间", "规则名称", "总数", "成功", "失败", "任务 ID"],
-            [155, 0, 56, 56, 56, 132],
+            ["执行时间 | Time", "规则名称 | Rule", "总数 | Total", "成功 | OK", "失败 | Fail", "任务 ID | Task ID"],
+            [160, 0, 88, 88, 88, 140],
         )
         self.table.itemSelectionChanged.connect(self._on_row_selected)
         history.body.addWidget(self.table, 1)
-        self.empty_label = EmptyState("history", "暂无整理记录", "执行整理后，可在这里查看文件明细和日志")
+        self.empty_label = EmptyState(
+            "history",
+            "暂无整理记录 | No Records",
+            "执行整理后，可在这里查看文件明细和日志 | Run a rule to see file details and logs here",
+        )
         history.body.addWidget(self.empty_label, 1)
         splitter.addWidget(history)
 
@@ -169,21 +179,22 @@ class HistoryPage(QWidget):
         detail_head = QHBoxLayout()
         detail_head.addWidget(label("任务详情 | Details"))
         detail_head.addStretch()
-        self.log_button = button("查看执行日志", "link")
+        self.log_button = button("查看执行日志 | View Log", "link")
         self.log_button.setCheckable(True)
         self.log_button.toggled.connect(self._toggle_log)
         detail_head.addWidget(self.log_button)
         self.details.body.addLayout(detail_head)
         self.stack = QStackedWidget()
         self.items_table = self._table(
-            ["源路径", "目标路径", "动作", "状态", "说明"], [0, 0, 65, 75, 126]
+            ["源路径 | Source", "目标路径 | Destination", "动作 | Action", "状态 | Status", "说明 | Note"],
+            [0, 0, 108, 106, 126],
         )
         self.items_table.setTextElideMode(Qt.ElideMiddle)
         self.stack.addWidget(self.items_table)
         self.log_view = QTextEdit()
         self.log_view.setReadOnly(True)
         self.stack.addWidget(self.log_view)
-        self.no_items = label("该任务没有文件操作明细", "subtitle")
+        self.no_items = label("该任务没有文件操作明细 | No file actions for this task", "subtitle")
         self.no_items.setAlignment(Qt.AlignCenter)
         self.stack.addWidget(self.no_items)
         self.details.body.addWidget(self.stack, 1)
@@ -191,7 +202,7 @@ class HistoryPage(QWidget):
         splitter.setSizes([245, 240])
 
     def _toggle_log(self, checked: bool) -> None:
-        self.log_button.setText("查看文件明细" if checked else "查看执行日志")
+        self.log_button.setText("查看文件明细 | View Items" if checked else "查看执行日志 | View Log")
         table = self.items_table if self.items_table.rowCount() else self.no_items
         self.stack.setCurrentWidget(self.log_view if checked else table)
 
@@ -229,7 +240,9 @@ class HistoryPage(QWidget):
             self.table.item(row_index, 0).setData(Qt.UserRole, row["id"])
 
         filtered = self._selected_rule_id() is not None
-        self.empty_label.title.setText("这条规则暂无整理记录" if filtered else "暂无整理记录")
+        self.empty_label.title.setText(
+            "这条规则暂无整理记录 | No records for this rule" if filtered else "暂无整理记录 | No Records"
+        )
         self.empty_label.setVisible(not rows)
         self.table.setVisible(bool(rows))
         self.details.setVisible(bool(rows))
@@ -241,7 +254,7 @@ class HistoryPage(QWidget):
         previous = self._selected_rule_id()
         self.rule_filter.blockSignals(True)
         self.rule_filter.clear()
-        self.rule_filter.addItem("全部规则", None)
+        self.rule_filter.addItem("全部规则 | All Rules", None)
         for rule in self._db.get_rules():
             self.rule_filter.addItem(rule["name"], rule["id"])
         # 尽量保持上次的筛选选择
@@ -286,14 +299,14 @@ class HistoryPage(QWidget):
         self._current_id = history_id
         self.delete_btn.setEnabled(True)
         self.details.show()
-        self.log_view.setPlainText(detail["log"] or "（无日志）")
+        self.log_view.setPlainText(detail["log"] or "（无日志 | No log）")
 
         items = detail["items"]
         self.items_table.setRowCount(len(items))
         for row_index, item in enumerate(items):
             values = [
                 item["source_path"],
-                item["destination_path"] or ("回收站" if item["action"] == "delete" else "—"),
+                item["destination_path"] or ("回收站 | Recycle Bin" if item["action"] == "delete" else "—"),
                 _ACTIONS.get(item["action"], item["action"]),
                 _STATUSES.get(item["status"], item["status"]),
                 item["message"],
@@ -311,12 +324,13 @@ class HistoryPage(QWidget):
     def _on_delete_clicked(self) -> None:
         """删除选中记录：先弹确认框，用户确认后才删。"""
         if self._current_id is None:
-            QMessageBox.information(self, "提示", "请先选择一条历史记录")
+            QMessageBox.information(self, "提示 | Notice", "请先选择一条历史记录 | Select a record first")
             return
         answer = QMessageBox.question(
             self,
-            "确认删除",
-            "确定删除这条执行历史吗？其操作明细将一并删除，且无法恢复。",
+            "确认删除 | Confirm Delete",
+            "确定删除这条执行历史吗？其操作明细将一并删除，且无法恢复。\n"
+            "Delete this record? Its details will be removed permanently.",
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         )
@@ -328,10 +342,10 @@ class HistoryPage(QWidget):
         try:
             deleted = delete_history(history_id, db=self._db)
         except Exception as exc:  # noqa: BLE001 - 契约要求不抛给主窗口
-            QMessageBox.critical(self, "删除失败", str(exc))
+            QMessageBox.critical(self, "删除失败 | Delete Failed", str(exc))
             return False
         if not deleted:
-            QMessageBox.information(self, "提示", "记录不存在或已被删除")
+            QMessageBox.information(self, "提示 | Notice", "记录不存在或已被删除 | Record not found")
         self.refresh()
         return deleted
 

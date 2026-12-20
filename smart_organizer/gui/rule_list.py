@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from gui.page_style import EmptyState, button, divider, label
-from smart_organizer.core.rule_manager import ACTION_LABELS, FILTER_LABELS
+from smart_organizer.core.rule_manager import ACTION_LABELS_BI, FILTER_LABELS_BI
 from smart_organizer.core.rule_validator import validate_rule_data
 
 
@@ -52,7 +52,7 @@ class _RuleDelegate(QStyledItemDelegate):
         fill = "#f5f8fd" if hover else "#ffffff"
         painter.setBrush(QColor("#e8f1fd" if selected else fill))
         painter.drawRoundedRect(box, 8, 8)
-        name_box = box.adjusted(12, 10, -62, -35)
+        name_box = box.adjusted(12, 10, -96, -35)
         title = option.font
         title.setBold(True)
         title.setPixelSize(14)
@@ -64,12 +64,12 @@ class _RuleDelegate(QStyledItemDelegate):
         small.setBold(False)
         small.setPixelSize(12)
         painter.setFont(small)
-        status_box = box.adjusted(box.width() - 53, 11, -10, -36)
+        status_box = box.adjusted(box.width() - 87, 11, -10, -36)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor("#dcf5ee" if enabled else "#eff1f5"))
         painter.drawRoundedRect(status_box, 5, 5)
         painter.setPen(QColor("#13785e" if enabled else "#69768b"))
-        painter.drawText(status_box, Qt.AlignCenter, "启用" if enabled else "停用")
+        painter.drawText(status_box, Qt.AlignCenter, "启用 | On" if enabled else "停用 | Off")
         caption = box.adjusted(12, 36, -10, -8)
         painter.setPen(QColor("#62728a"))
         painter.drawText(caption, align, QFontMetrics(small).elidedText(summary, Qt.ElideRight, caption.width()))
@@ -96,7 +96,7 @@ class RuleList(QWidget):
         heading = QHBoxLayout()
         heading.addWidget(label("规则列表 | List"))
         heading.addStretch()
-        self.count = label("0 条", "subtitle")
+        self.count = label("0 条 | 0 rules", "subtitle")
         heading.addWidget(self.count)
         root.addLayout(heading)
         self.list_widget = QListWidget()
@@ -107,24 +107,28 @@ class RuleList(QWidget):
         self.list_widget.itemDoubleClicked.connect(self._on_double_click)
         self.list_widget.currentRowChanged.connect(self._update_actions)
         root.addWidget(self.list_widget, 1)
-        self.empty = EmptyState("rules", "暂无规则", "在左侧编辑并保存，或打开 JSON 文件")
+        self.empty = EmptyState(
+            "rules",
+            "暂无规则 | No Rules",
+            "在左侧编辑并保存，或打开 JSON 文件 | Edit on the left and save, or open a JSON file",
+        )
         root.addWidget(self.empty, 1)
         root.addWidget(divider())
 
         bar = QHBoxLayout()
         bar.setSpacing(8)
-        self.edit_btn = button("编辑")
-        self.toggle_btn = button("停用")
-        self.delete_btn = button("删除", "danger")
+        self.edit_btn = button("编辑 | Edit")
+        self.toggle_btn = button("停用 | Off")
+        self.delete_btn = button("删除 | Delete", "danger")
         for btn, slot in ((self.edit_btn, self._on_edit), (self.toggle_btn, self._on_toggle),
                           (self.delete_btn, self._on_delete)):
             btn.clicked.connect(slot)
             bar.addWidget(btn, 1)
         root.addLayout(bar)
         files = QHBoxLayout()
-        self.open_btn = button("打开 JSON")
+        self.open_btn = button("打开 JSON | Open JSON")
         self.open_btn.clicked.connect(self._on_open)
-        self.save_btn = button("保存 JSON")
+        self.save_btn = button("保存 JSON | Save JSON")
         self.save_btn.clicked.connect(self._on_save)
         files.addWidget(self.open_btn)
         files.addWidget(self.save_btn)
@@ -136,13 +140,13 @@ class RuleList(QWidget):
 
     def _update_actions(self) -> None:
         count = len(self._rules)
-        self.count.setText(f"{count} 条")
+        self.count.setText(f"{count} 条 | {count} rule(s)")
         self.list_widget.setVisible(count > 0)
         self.empty.setVisible(count == 0)
         rule = self._current_rule()
         for btn in (self.edit_btn, self.toggle_btn, self.delete_btn):
             btn.setEnabled(rule is not None)
-        self.toggle_btn.setText("启用" if rule and not rule.get("enabled", True) else "停用")
+        self.toggle_btn.setText("启用 | On" if rule and not rule.get("enabled", True) else "停用 | Off")
 
     # ---------------- 内部 ----------------
     def _selected_index(self) -> int | None:
@@ -151,16 +155,16 @@ class RuleList(QWidget):
 
     def _summary(self, rule: dict[str, Any]) -> str:
         filters = "、".join(
-            FILTER_LABELS.get(f["type"], f["type"]) for f in rule.get("filters", []) if "type" in f
-        ) or "全部文件"
+            FILTER_LABELS_BI.get(f["type"], f["type"]) for f in rule.get("filters", []) if "type" in f
+        ) or "全部文件 | All"
         actions = "、".join(
-            ACTION_LABELS.get(a["type"], a["type"]) for a in rule.get("actions", []) if "type" in a
+            ACTION_LABELS_BI.get(a["type"], a["type"]) for a in rule.get("actions", []) if "type" in a
         )
         conditions = rule.get("filters", [])
         if len(conditions) == 1 and conditions[0].get("type") == "extension":
             extensions = conditions[0].get("value")
             if isinstance(extensions, list) and extensions:
-                prefix = "排除 " if conditions[0].get("negate") else ""
+                prefix = "排除 | Exclude " if conditions[0].get("negate") else ""
                 filters = prefix + "、".join(str(ext).upper() for ext in extensions)
         return f"{filters} · {actions}"
 
@@ -170,7 +174,7 @@ class RuleList(QWidget):
             select_row = self.list_widget.currentRow()
         self.list_widget.clear()
         for rule in self._rules:
-            name = str(rule.get("name") or "未命名规则")
+            name = str(rule.get("name") or "未命名规则 | Untitled")
             enabled = rule.get("enabled", True)
             status = "启用" if enabled else "停用"
             summary = self._summary(rule)
@@ -191,24 +195,28 @@ class RuleList(QWidget):
     def _on_open(self) -> None:
         from PySide6.QtWidgets import QFileDialog
 
-        path, _ = QFileDialog.getOpenFileName(self, "打开规则文件", "", "JSON (*.json)")
+        path, _ = QFileDialog.getOpenFileName(
+            self, "打开规则文件 | Open Rules File", "", "JSON (*.json)"
+        )
         if not path:
             return
         self.load_from(Path(path))
-        QMessageBox.information(self, "完成", f"已载入 {len(self._rules)} 条规则。")
+        QMessageBox.information(
+            self, "完成 | Done", f"已载入 {len(self._rules)} 条规则 | Loaded {len(self._rules)} rule(s)."
+        )
 
     def _on_save(self) -> None:
         from PySide6.QtWidgets import QFileDialog
 
         if self._path is None:
             path, _ = QFileDialog.getSaveFileName(
-                self, "保存规则文件", "rules.json", "JSON (*.json)"
+                self, "保存规则文件 | Save Rules File", "rules.json", "JSON (*.json)"
             )
             if not path:
                 return
             self._path = Path(path)
         self.save_to(self._path)
-        QMessageBox.information(self, "完成", f"已保存到 {self._path}")
+        QMessageBox.information(self, "完成 | Done", f"已保存到 {self._path} | Saved to {self._path}")
 
     def _on_edit(self) -> None:
         idx = self._selected_index()
@@ -224,9 +232,9 @@ class RuleList(QWidget):
         idx = self._selected_index()
         if idx is None:
             return
-        name = self._rules[idx].get("name") or "(未命名)"
+        name = self._rules[idx].get("name") or "(未命名 | Untitled)"
         answer = QMessageBox.question(
-            self, "确认删除", f"确定删除规则「{name}」吗？"
+            self, "确认删除 | Confirm Delete", f"确定删除规则「{name}」吗？\nDelete this rule?"
         )
         if answer == QMessageBox.Yes:
             self._rules.pop(idx)
@@ -250,7 +258,7 @@ class RuleList(QWidget):
         self._path = Path(path)
         data = json.loads(self._path.read_text(encoding="utf-8"))
         if not isinstance(data, list):
-            raise ValueError("规则文件应为 JSON 数组")
+            raise ValueError("规则文件应为 JSON 数组 | Rules file must be a JSON array")
         self._rules = data
         self._editing_index = None
         self._refresh()
@@ -269,7 +277,7 @@ class RuleList(QWidget):
         result = validate_rule_data(rule)
         if not result.ok:
             QMessageBox.warning(
-                self, "规则无效", "\n".join(f"· {e}" for e in result.errors)
+                self, "规则无效 | Invalid Rule", "\n".join(f"· {e}" for e in result.errors)
             )
             return False
         if (
@@ -299,7 +307,7 @@ class RuleList(QWidget):
         result = validate_rule_data(rule)
         if not result.ok:
             QMessageBox.warning(
-                self, "规则无效", "\n".join(f"· {e}" for e in result.errors)
+                self, "规则无效 | Invalid Rule", "\n".join(f"· {e}" for e in result.errors)
             )
             return
         self._rules.append(rule)
@@ -313,7 +321,7 @@ class RuleList(QWidget):
         result = validate_rule_data(rule)
         if not result.ok:
             QMessageBox.warning(
-                self, "规则无效", "\n".join(f"· {e}" for e in result.errors)
+                self, "规则无效 | Invalid Rule", "\n".join(f"· {e}" for e in result.errors)
             )
             return
         self._rules[idx] = rule

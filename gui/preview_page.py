@@ -63,18 +63,26 @@ _TAG_COLORS = {
     "覆盖": "#b45309",
     "跳过": "#6b7280",
 }
+#: 标签在界面上显示成双语，内部判定仍用纯中文键
+_TAG_DISPLAY = {"新增": "新增 | New", "覆盖": "覆盖 | Overwrite", "跳过": "跳过 | Skip"}
+_SUMMARY_DISPLAY = {
+    "计划操作": "计划操作 | Planned",
+    "新增": "新增 | New",
+    "覆盖": "覆盖 | Overwrite",
+    "跳过": "跳过 | Skip",
+}
 
 _ACTION_LABELS = {
-    ActionType.MOVE: "移动",
-    ActionType.COPY: "复制",
-    ActionType.DELETE: "删除",
+    ActionType.MOVE: "移动 | Move",
+    ActionType.COPY: "复制 | Copy",
+    ActionType.DELETE: "删除 | Delete",
 }
 
 _STATUS_LABELS = {
-    ActionStatus.PENDING: "待执行",
-    ActionStatus.SUCCESS: "成功",
-    ActionStatus.FAILED: "失败",
-    ActionStatus.SKIPPED: "跳过",
+    ActionStatus.PENDING: "待执行 | Pending",
+    ActionStatus.SUCCESS: "成功 | OK",
+    ActionStatus.FAILED: "失败 | Fail",
+    ActionStatus.SKIPPED: "跳过 | Skip",
 }
 
 
@@ -104,6 +112,10 @@ class PreviewPage(QWidget):
 
     #: 执行成功后抛出 ExecutionResult，主窗口用它刷新历史页
     execute_finished = Signal(object)
+    #: 模拟完成（参数是计划动作列表，空表示没有命中）；主窗口用它更新步骤条
+    preview_finished = Signal(list)
+    #: 请求主窗口切到指定页面（2=规则管理，4=历史记录）
+    goto_page = Signal(int)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -132,13 +144,13 @@ class PreviewPage(QWidget):
         """
         self._rule_provider = provider
         self._load_rule_button.setEnabled(True)
-        self._load_rule_button.setToolTip(f"从「{label}」页取当前规则")
+        self._load_rule_button.setToolTip(f"从「{label}」页取当前规则 | Load rules from the Rules page")
 
     def load_yaml(self, yaml_text: str, source_label: str = "") -> None:
         """装载一份规则并立刻模拟。供主窗口 / 测试调用。"""
         self._yaml = yaml_text or ""
-        self._source_label = source_label or "手工载入"
-        self._source_label_widget.setText(f"规则来源：{self._source_label}")
+        self._source_label = source_label or "手工载入 | Manual load"
+        self._source_label_widget.setText(f"规则来源 | Source: {self._source_label}")
         self.run_preview()
 
     @property
@@ -158,7 +170,7 @@ class PreviewPage(QWidget):
         title.setObjectName("page_title")
         layout.addWidget(title)
 
-        subtitle = QLabel("先模拟一遍看清楚要动哪些文件，确认无误再执行。")
+        subtitle = QLabel("先模拟一遍看清楚要动哪些文件，确认无误再执行。| Preview first; confirm before executing.")
         subtitle.setObjectName("status")
         layout.addWidget(subtitle)
 
@@ -166,20 +178,20 @@ class PreviewPage(QWidget):
         toolbar = QHBoxLayout()
         toolbar.setSpacing(10)
 
-        self._source_label_widget = QLabel("规则来源：未加载")
+        self._source_label_widget = QLabel("规则来源 | Source: 未加载 | Not loaded")
         self._source_label_widget.setObjectName("source_label")
         toolbar.addWidget(self._source_label_widget, 1)
 
-        self._load_rule_button = QPushButton("从规则管理加载")
+        self._load_rule_button = QPushButton("从规则管理加载 | Load from Rules")
         self._load_rule_button.setEnabled(False)  # 没有规则页时不可用
         self._load_rule_button.clicked.connect(self._on_load_from_rules)
         toolbar.addWidget(self._load_rule_button)
 
-        self._open_button = QPushButton("打开 YAML 文件")
+        self._open_button = QPushButton("打开 YAML 文件 | Open YAML")
         self._open_button.clicked.connect(self._on_open_file)
         toolbar.addWidget(self._open_button)
 
-        self._refresh_button = QPushButton("重新预览")
+        self._refresh_button = QPushButton("重新预览 | Re-preview")
         self._refresh_button.clicked.connect(self.run_preview)
         toolbar.addWidget(self._refresh_button)
         layout.addLayout(toolbar)
@@ -190,7 +202,7 @@ class PreviewPage(QWidget):
         # 计划表格 / 空状态：没有计划时显示提示，而不是一片白
         self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(
-            ["#", "操作", "源文件", "目标位置", "说明"]
+            ["#", "操作 | Action", "源文件 | Source", "目标位置 | Destination", "说明 | Note"]
         )
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -202,11 +214,11 @@ class PreviewPage(QWidget):
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(0, 46)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(1, 70)
+        self.table.setColumnWidth(1, 104)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(4, 190)
+        self.table.setColumnWidth(4, 210)
 
         self._table_stack = QStackedWidget()
         self._table_stack.addWidget(self._build_empty_hint())
@@ -222,11 +234,22 @@ class PreviewPage(QWidget):
 
         # 底部操作栏
         bottom = QHBoxLayout()
-        self._status_label = QLabel("尚未加载规则")
+        self._status_label = QLabel("尚未加载规则 | No rules loaded")
         self._status_label.setObjectName("status")
         bottom.addWidget(self._status_label, 1)
 
-        self._execute_button = QPushButton("执行整理")
+        # 流程引导：失败/无命中时回规则页，执行完去看历史
+        self._goto_rules_button = QPushButton("改规则 | Edit Rules")
+        self._goto_rules_button.clicked.connect(lambda: self.goto_page.emit(2))
+        self._goto_rules_button.setVisible(False)
+        bottom.addWidget(self._goto_rules_button)
+
+        self._goto_history_button = QPushButton("查看历史 | View History")
+        self._goto_history_button.clicked.connect(lambda: self.goto_page.emit(4))
+        self._goto_history_button.setVisible(False)
+        bottom.addWidget(self._goto_history_button)
+
+        self._execute_button = QPushButton("执行整理 | Execute")
         self._execute_button.setObjectName("primary")
         self._execute_button.setEnabled(False)
         self._execute_button.setMinimumHeight(38)
@@ -253,7 +276,7 @@ class PreviewPage(QWidget):
             value.setAlignment(Qt.AlignmentFlag.AlignLeft)
             cell.addWidget(value)
 
-            caption = QLabel(name)
+            caption = QLabel(_SUMMARY_DISPLAY.get(name, name))
             caption.setObjectName("summary_caption")
             cell.addWidget(caption)
 
@@ -272,7 +295,7 @@ class PreviewPage(QWidget):
         column = QVBoxLayout(hint)
         column.addStretch()
 
-        title = QLabel("还没有可预览的计划")
+        title = QLabel("还没有可预览的计划 | No Plan Yet")
         title.setObjectName("empty_title")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         column.addWidget(title)
@@ -400,19 +423,20 @@ class PreviewPage(QWidget):
     # ------------------------------------------------------------------ #
     def _on_load_from_rules(self) -> None:
         if self._rule_provider is None:
-            self._warn("规则页不可用", "没有找到规则管理页，无法导入规则。")
+            self._warn("规则页不可用 | Rules Page Unavailable", "没有找到规则管理页，无法导入规则。")
             return
         try:
             yaml_text = self._rule_provider()
         except Exception as exc:  # noqa: BLE001 - 规则为空/无效都是 ValueError
-            self._warn("导入规则失败", str(exc))
+            self._warn("导入规则失败 | Load Rules Failed", str(exc))
+            self._goto_rules_button.setVisible(True)
             return
-        self.load_yaml(yaml_text, source_label="规则管理")
+        self.load_yaml(yaml_text, source_label="规则管理 | Rules")
 
     def _on_open_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "选择规则文件",
+            "选择规则文件 | Choose Rules File",
             "",
             "规则文件 (*.yml *.yaml);;所有文件 (*)",
         )
@@ -421,7 +445,7 @@ class PreviewPage(QWidget):
         try:
             text = Path(path).read_text(encoding="utf-8")
         except OSError as exc:
-            self._warn("读取失败", f"打不开这个文件：{exc}")
+            self._warn("读取失败 | Read Failed", f"打不开这个文件：{exc}")
             return
         self.load_yaml(text, source_label=Path(path).name)
 
@@ -433,10 +457,15 @@ class PreviewPage(QWidget):
         if self._worker is not None:
             return
         if not self._yaml.strip():
-            self._status_label.setText("还没有规则：请先「从规则管理加载」或打开 YAML 文件")
+            self._status_label.setText(
+                "还没有规则：请先「从规则管理加载」或打开 YAML 文件 | Load rules first"
+            )
+            self._goto_rules_button.setVisible(True)
             return
 
-        self._set_busy(True, "正在模拟，请稍候…")
+        self._goto_rules_button.setVisible(False)
+        self._goto_history_button.setVisible(False)
+        self._set_busy(True, "正在模拟，请稍候… | Simulating...")
         self._start_worker(
             lambda: simulate_run(self._yaml),
             self._on_preview_done,
@@ -447,24 +476,35 @@ class PreviewPage(QWidget):
         self._actions = []
         self._fill_table([])
         self._update_summary()
-        self._set_busy(False, "预览失败，规则可能写错了")
+        self._set_busy(False, "预览失败，规则可能写错了 | Preview failed")
         self._execute_button.setEnabled(False)
+        self._goto_rules_button.setVisible(True)
+        self._goto_history_button.setVisible(False)
+        self.preview_finished.emit([])
         self._warn(
-            "预览失败",
-            f"这份规则跑不起来，检查一下 locations / filters / actions：\n\n{message}",
+            "预览失败 | Preview Failed",
+            f"这份规则跑不起来 | This rule cannot run.\n\n{message}",
         )
 
     def _on_preview_done(self, actions: list[PlannedAction]) -> None:
         self._actions = list(actions)
         self._fill_table(self._actions)
         self._update_summary()
+        self.preview_finished.emit(list(self._actions))
 
         if self._actions:
-            self._set_busy(False, f"预览完成：{len(self._actions)} 项计划操作，尚未改动任何文件")
+            self._set_busy(
+                False,
+                f"预览完成：{len(self._actions)} 项计划操作，尚未改动任何文件 | Preview ready, nothing changed yet",
+            )
             self._execute_button.setEnabled(True)
+            self._goto_rules_button.setVisible(False)
+            self._goto_history_button.setVisible(False)
         else:
-            self._set_busy(False, "没有文件命中这份规则，检查一下筛选条件或源目录")
+            self._set_busy(False, "没有文件命中这份规则，检查一下筛选条件或源目录 | No file matched")
             self._execute_button.setEnabled(False)
+            self._goto_rules_button.setVisible(True)
+            self._goto_history_button.setVisible(False)
 
     # ------------------------------------------------------------------ #
     # 执行
@@ -476,13 +516,15 @@ class PreviewPage(QWidget):
         counts = self._classify_counts()
         answer = QMessageBox.question(
             self,
-            "确认执行整理",
+            "确认执行整理 | Confirm Execute",
             (
                 f"即将执行 {len(self._actions)} 项操作：\n"
                 f"  新增 {counts['新增']} 项\n"
                 f"  覆盖 {counts['覆盖']} 项\n"
                 f"  跳过 {counts['跳过']} 项\n\n"
-                "文件会被真实移动，这一步无法撤销。确定继续吗？"
+                "文件会被真实移动，这一步无法撤销。确定继续吗？\n"
+                f"About to execute {len(self._actions)} operation(s). Files will be moved for real "
+                "and cannot be undone. Continue?"
             ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
@@ -493,7 +535,7 @@ class PreviewPage(QWidget):
         yaml_text = self._yaml
         token = preview_token(yaml_text)
 
-        self._set_busy(True, "正在执行，请不要关闭窗口…")
+        self._set_busy(True, "正在执行，请不要关闭窗口… | Executing, please wait...")
         self._execute_button.setEnabled(False)
         self._start_worker(
             lambda: execute_run(yaml_text, token=token),
@@ -506,7 +548,8 @@ class PreviewPage(QWidget):
             False,
             (
                 f"执行完成：共 {result.total} 项，成功 {result.success_count}，"
-                f"失败 {result.failed_count}"
+                f"失败 {result.failed_count} | Done: {result.total} total, "
+                f"{result.success_count} succeeded, {result.failed_count} failed"
             ),
         )
         # 执行结果覆盖表格里的状态，让用户看到每条到底成没成
@@ -520,23 +563,26 @@ class PreviewPage(QWidget):
 
         # 预览已消费：想再执行一次必须重新预览（引擎侧的约束）
         self._execute_button.setEnabled(False)
+        self._goto_rules_button.setVisible(False)
+        self._goto_history_button.setVisible(True)
 
         self._save_history(result)
         self.execute_finished.emit(result)
 
     def _on_execute_failed(self, message: str) -> None:
-        self._set_busy(False, "执行失败，磁盘没有被改动")
+        self._set_busy(False, "执行失败，磁盘没有被改动 | Failed, nothing changed")
         self._execute_button.setEnabled(True)
+        self._goto_history_button.setVisible(False)
 
         if "PermissionError" in message:
             self._warn(
-                "需要重新预览",
+                "需要重新预览 | Re-preview Required",
                 "这份规则在执行前没有被预览，或预览之后又被修改过。\n"
                 "请点「重新预览」再执行一次。\n\n"
                 f"详细信息：{message}",
             )
         else:
-            self._warn("执行失败", message)
+            self._warn("执行失败 | Execution Failed", message)
 
     # ------------------------------------------------------------------ #
     # 渲染
@@ -582,7 +628,7 @@ class PreviewPage(QWidget):
             destination = (
                 self._short_destination(action.destination)
                 if action.destination is not None
-                else "—（删除）"
+                else "—（删除 | Delete）"
             )
             full_destination = (
                 str(action.destination) if action.destination is not None else "—"
@@ -597,7 +643,8 @@ class PreviewPage(QWidget):
             else:
                 note = self._describe(action, tag)
 
-            note_item = QTableWidgetItem(f"{tag}｜{note}" if not show_status else note)
+            tag_text = _TAG_DISPLAY.get(tag, tag)
+            note_item = QTableWidgetItem(f"{tag_text}｜{note}" if not show_status else note)
             if not show_status:
                 note_item.setForeground(Qt.GlobalColor.darkGray)
             elif action.status == ActionStatus.FAILED:
@@ -619,24 +666,24 @@ class PreviewPage(QWidget):
     @staticmethod
     def _describe(action: PlannedAction, tag: str) -> str:
         if action.destination is None:
-            return "移入回收站"
+            return "移入回收站 | Move to trash"
         if action.destination.name != action.source.name:
-            return "冲突，自动改名"
+            return "冲突，自动改名 | Auto-renamed"
         if tag == "覆盖":
-            return "目标已存在，将被替换"
+            return "目标已存在，将被替换 | Will overwrite"
         if action.message:
             return action.message
-        return "正常"
+        return "正常 | OK"
 
     @staticmethod
     def _format_result(result: ExecutionResult) -> str:
         finished = result.finished_at or datetime.now()
         cost = (finished - result.started_at).total_seconds()
         lines = [
-            f"任务编号：{result.task_id or '（未生成）'}",
-            f"开始时间：{result.started_at:%Y-%m-%d %H:%M:%S}",
-            f"结束时间：{finished:%Y-%m-%d %H:%M:%S}（耗时 {cost:.2f}s）",
-            f"总计 {result.total} 项｜成功 {result.success_count}｜失败 {result.failed_count}",
+            f"任务编号 | Task ID: {result.task_id or '（未生成 | none）'}",
+            f"开始时间 | Start: {result.started_at:%Y-%m-%d %H:%M:%S}",
+            f"结束时间 | End: {finished:%Y-%m-%d %H:%M:%S}（耗时 {cost:.2f}s）",
+            f"总计 {result.total} 项 | 成功 {result.success_count} | 失败 {result.failed_count}",
             "",
         ]
         failures = [
@@ -645,14 +692,14 @@ class PreviewPage(QWidget):
             if action.status == ActionStatus.FAILED
         ]
         if failures:
-            lines.append("失败明细：")
+            lines.append("失败明细 | Failures:")
             lines.extend(
-                f"  {action.source.name} — {action.message or '未知原因'}"
+                f"  {action.source.name} — {action.message or '未知原因 | unknown'}"
                 for action in failures
             )
         elif result.log:
             tail = result.log.strip().splitlines()[-8:]
-            lines.append("日志（末尾 8 行）：")
+            lines.append("日志（末尾 8 行）| Log (last 8 lines):")
             lines.extend(f"  {line}" for line in tail)
         return "\n".join(lines)
 
@@ -664,7 +711,7 @@ class PreviewPage(QWidget):
         try:
             from core.history_service import save_execution
 
-            save_execution(result, rule_name=self._source_label or "整理任务")
+            save_execution(result, rule_name=self._source_label or "整理任务 | Task")
         except Exception as exc:  # noqa: BLE001 - 历史存不下不影响整理本身
             print(f"[警告] 历史记录保存失败：{exc}")
 
@@ -702,6 +749,9 @@ class PreviewPage(QWidget):
         if self._yaml or self._rule_provider is None or self._worker is not None:
             return
         try:
-            self.load_yaml(self._rule_provider(), source_label="规则管理")
-        except Exception:  # noqa: BLE001 - 规则页还没建规则，保持空态即可
-            pass
+            self.load_yaml(self._rule_provider(), source_label="规则管理 | Rules")
+        except Exception:  # noqa: BLE001 - 规则页还没建规则，给一句提示和「改规则」出口
+            self._status_label.setText(
+                "还没有规则：请先到「规则管理」建一条 | No rules yet: create one on the Rules page"
+            )
+            self._goto_rules_button.setVisible(True)

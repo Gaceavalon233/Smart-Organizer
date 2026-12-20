@@ -58,6 +58,24 @@ ACTION_LABELS: dict[str, str] = {
     "echo": "仅记录（不改动文件）",
 }
 
+#: 界面双语标签（中文 | English）；核心逻辑仍用上面的纯中文常量
+FILTER_LABELS_BI: dict[str, str] = {
+    "extension": "文件类型 | Type",
+    "name": "文件名关键词 | Name",
+    "size": "文件大小 | Size",
+    "lastmodified": "修改时间 | Date",
+    "empty": "空文件/空文件夹 | Empty",
+    "duplicate": "重复文件 | Duplicate",
+}
+
+ACTION_LABELS_BI: dict[str, str] = {
+    "move": "移动到文件夹 | Move",
+    "copy": "复制到文件夹 | Copy",
+    "rename": "重命名 | Rename",
+    "trash": "移到回收站 | Trash",
+    "echo": "仅记录 | Log only",
+}
+
 # 重名策略原项目支持的值
 CONFLICT_MODES = ("rename_new", "skip", "overwrite", "trash", "rename_existing")
 

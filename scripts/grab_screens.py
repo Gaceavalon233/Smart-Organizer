@@ -37,13 +37,13 @@ def main() -> int:
     apply_light_theme(app)
 
     win = MainWindow()
-    win.resize(1120, 720)
+    win.resize(1200, 740)
     win.show()
     app.processEvents()
 
     for index, name in enumerate(NAMES):
-        win.pages.setCurrentIndex(index)
-        win._nav_group.button(index).setChecked(True)
+        # 走 go_page 而不是直接 setCurrentIndex，截图里的步骤条高亮才对得上
+        win.go_page(index)
         for _ in range(3):
             app.processEvents()
         pix = win.grab()

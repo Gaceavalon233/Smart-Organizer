@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from gui.dashboard import Dashboard
 from gui.scan_page import ScanPage
+from gui.step_bar import StepBar
 from gui.theme import apply_light_theme
 
 
@@ -39,7 +40,7 @@ class MainWindow(QMainWindow):
         apply_light_theme()
 
         self.setWindowTitle("Smart Organizer - 智能文件整理助手")
-        self.resize(1100, 700)
+        self.resize(1200, 740)
 
         self.setStyleSheet(self._style())
 
@@ -52,11 +53,21 @@ class MainWindow(QMainWindow):
 
         main_layout.addWidget(self._build_sidebar())
 
+        # 右侧内容区：顶部固定步骤条 + 页面容器
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.setSpacing(0)
+        self.step_bar = StepBar()
+        self.step_bar.stepClicked.connect(self.go_page)
+        content_layout.addWidget(self.step_bar)
+
         # 页面容器：先放占位页，再由 register_page 逐个替换
         self.pages = QStackedWidget()
         for name in self.PAGE_NAMES:
             self.pages.addWidget(self._make_placeholder(name))
-        main_layout.addWidget(self.pages, 1)
+        content_layout.addWidget(self.pages, 1)
+        main_layout.addWidget(content, 1)
 
         # 挂载成员 B 负责的页面
         self.dashboard = Dashboard()
@@ -70,12 +81,15 @@ class MainWindow(QMainWindow):
         # 挂载成员 E 的预览页（索引 3）
         self._mount_preview_page()
 
-        # 扫描结果实时刷新首页统计（R6）
+        # 扫描结果实时刷新首页统计（R6），并驱动流程引导
         self.scan_page.scan_finished.connect(self.dashboard.update_stats)
+        self.scan_page.scan_finished.connect(self._on_scan_finished)
+        self.scan_page.next_requested.connect(lambda: self.go_page(2))
 
         # 默认选中首页
         self._nav_group.button(0).setChecked(True)
         self.pages.setCurrentIndex(0)
+        self.step_bar.set_current_page(0)
 
     # ------------------------------------------------------------------ #
     # 团队页面挂载（A 集成 C / D 的交付物）
@@ -91,6 +105,9 @@ class MainWindow(QMainWindow):
 
             self.rule_panel = RulePanel()
             self.register_page(2, self.rule_panel)
+            self.rule_panel.nextRequested.connect(lambda: self.go_page(3))
+            self.rule_panel.rulesChanged.connect(self._sync_rule_step)
+            self._sync_rule_step()
         except Exception as exc:  # noqa: BLE001 - 兜底，避免可选依赖阻断启动
             print(f"[警告] 规则页加载失败，保持占位：{exc}", file=sys.stderr)
 
@@ -125,14 +142,56 @@ class MainWindow(QMainWindow):
         if rule_panel is not None:
             self.preview_page.set_rule_provider(
                 rule_panel.export_yaml,
-                "规则管理",
+                "规则管理 | Rules",
             )
 
         history_page = getattr(self, "history_page", None)
         if history_page is not None:
+            # 执行成功：历史页自动刷新
             self.preview_page.execute_finished.connect(
                 lambda _result: history_page.refresh()
             )
+        # 执行成功：步骤条「预览」「历史」两步打勾（历史页缺失也要生效）
+        self.preview_page.execute_finished.connect(self._on_execute_finished)
+
+        # 预览/无命中/失败时的页面引导
+        self.preview_page.preview_finished.connect(
+            lambda actions: self.step_bar.set_done(2, bool(actions))
+        )
+        self.preview_page.goto_page.connect(self.go_page)
+
+    # ------------------------------------------------------------------ #
+    # 流程引导
+    # ------------------------------------------------------------------ #
+    def go_page(self, index: int) -> None:
+        """切到指定页面，同时同步侧栏选中态与步骤条高亮。"""
+        if not (0 <= index < self.pages.count()):
+            return
+        self.pages.setCurrentIndex(index)
+        button = self._nav_group.button(index)
+        if button is not None:
+            button.setChecked(True)
+        self.step_bar.set_current_page(index)
+
+    def _on_scan_finished(self, files: list, folder: str, _scan_time: str) -> None:
+        """扫描完成：步骤条打勾，并把扫描目录带进规则页。"""
+        self.step_bar.set_done(0, True)
+        rule_panel = getattr(self, "rule_panel", None)
+        if rule_panel is not None and folder:
+            try:
+                rule_panel.prefill_location(folder)
+            except Exception as exc:  # noqa: BLE001 - 预填失败不影响扫描结果
+                print(f"[警告] 扫描目录预填规则页失败：{exc}", file=sys.stderr)
+
+    def _sync_rule_step(self) -> None:
+        rule_panel = getattr(self, "rule_panel", None)
+        if rule_panel is None:
+            return
+        self.step_bar.set_done(1, bool(rule_panel.rules()))
+
+    def _on_execute_finished(self, _result: object) -> None:
+        self.step_bar.set_done(2, True)
+        self.step_bar.set_done(3, True)
 
     # ------------------------------------------------------------------ #
     # 侧边导航
@@ -165,7 +224,7 @@ class MainWindow(QMainWindow):
             self._nav_group.addButton(button, index)
             button.clicked.connect(
                 lambda checked=False, i=index:
-                self.pages.setCurrentIndex(i)
+                self.go_page(i)
             )
             layout.addWidget(button)
 

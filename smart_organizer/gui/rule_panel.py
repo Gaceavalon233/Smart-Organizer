@@ -37,6 +37,8 @@ class RulePanel(QWidget):
 
     ruleDataChanged = Signal(dict)
     rulesChanged = Signal()
+    #: 用户点「去预览」时发出，主窗口负责切到预览页
+    nextRequested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -57,7 +59,7 @@ class RulePanel(QWidget):
         top.addStretch()
         top.addWidget(self.rule_list.open_btn)
         top.addWidget(self.rule_list.save_btn)
-        self.export_btn = button("导出 YAML")
+        self.export_btn = button("导出 YAML | Export YAML")
         self.export_btn.clicked.connect(self._on_export)
         top.addWidget(self.export_btn)
         root.addLayout(top)
@@ -66,14 +68,18 @@ class RulePanel(QWidget):
         left.body.addWidget(self.editor, 1)
         left.body.addWidget(divider())
         footer = QHBoxLayout()
-        self.new_rule_btn = button("新建规则")
+        self.new_rule_btn = button("新建规则 | New Rule")
         self.new_rule_btn.clicked.connect(self.new_rule)
         footer.addWidget(self.new_rule_btn)
         footer.addStretch()
         footer.addWidget(self.editor.check_btn)
-        self.save_current_btn = button("保存到列表", "primary")
+        self.save_current_btn = button("保存到列表 | Save", "primary")
         self.save_current_btn.clicked.connect(self.save_current_rule)
         footer.addWidget(self.save_current_btn)
+        self.next_btn = button("去预览 → | Preview")
+        self.next_btn.clicked.connect(lambda: self.nextRequested.emit())
+        self.next_btn.setVisible(False)
+        footer.addWidget(self.next_btn)
         left.body.addLayout(footer)
 
         right = Card()
@@ -84,7 +90,7 @@ class RulePanel(QWidget):
         columns.addWidget(right, 1)
         root.addLayout(columns, 1)
         self.rule_list.editRequested.connect(self._show_editing)
-        self.rule_list.rulesChanged.connect(self._update_save_button)
+        self.rulesChanged.connect(self._update_save_button)
         self._update_save_button()
 
     def _show_editing(self, _rule: dict) -> None:
@@ -93,8 +99,10 @@ class RulePanel(QWidget):
 
     def _update_save_button(self) -> None:
         editing = self.rule_list.is_editing()
-        self.save_current_btn.setText("更新规则" if editing else "保存到列表")
-        self.export_btn.setEnabled(self.rule_list.list_widget.count() > 0)
+        self.save_current_btn.setText("更新规则 | Update" if editing else "保存到列表 | Save")
+        has_rules = self.rule_list.list_widget.count() > 0
+        self.export_btn.setEnabled(has_rules)
+        self.next_btn.setVisible(has_rules)
 
     # ---------------- 给成员 A / B 的公开接口 ----------------
     def current_rule_data(self) -> dict[str, Any]:
@@ -109,8 +117,20 @@ class RulePanel(QWidget):
         """把左侧规则写入右侧列表；校验失败时返回 False。"""
         ok = self.rule_list.upsert_rule(self.current_rule_data())
         if ok:
-            self.editor.show_status("已保存到列表。点击「保存 JSON」可写入文件。")
+            self.editor.show_status(
+                "已保存到列表，点「保存 JSON」可写入文件 | Saved. Click Save JSON to write a file."
+            )
         return ok
+
+    def prefill_location(self, folder: str, overwrite: bool = False) -> None:
+        """把扫描页选中的目录填进「扫描目录」，省去用户再选一次。
+
+        默认只在扫描目录为空时填，避免覆盖用户已编辑的路径。
+        """
+        current = self.editor.location_edit.text().strip()
+        if current and not overwrite:
+            return
+        self.editor.location_edit.setText(Path(folder).as_posix())
 
     def new_rule(self) -> None:
         """清空编辑状态，准备新建一条规则。"""
@@ -147,13 +167,15 @@ class RulePanel(QWidget):
         """
         rules = self.rules()
         if not rules:
-            raise ValueError("规则列表为空，没有可导出的规则")
+            raise ValueError("规则列表为空，没有可导出的规则 | No rules to export")
 
         payload = []
         for index, rule in enumerate(rules, start=1):
             result = validate_rule_data(rule)
             if not result.ok:
-                raise ValueError(f"第 {index} 条规则无效：{'；'.join(result.errors)}")
+                raise ValueError(
+                    f"第 {index} 条规则无效 | Rule {index} invalid: {'；'.join(result.errors)}"
+                )
             payload.append(rule_to_dict(rule))
 
         text = yaml.safe_dump(
@@ -171,19 +193,21 @@ class RulePanel(QWidget):
         try:
             self.export_yaml()  # 先校验，避免用户选完文件才报错
         except ValueError as exc:
-            QMessageBox.warning(self, "无法导出", str(exc))
+            QMessageBox.warning(self, "无法导出 | Cannot Export", str(exc))
             return
 
         path, _ = QFileDialog.getSaveFileName(
-            self, "导出引擎 YAML", "rules.yaml", "YAML (*.yaml *.yml)"
+            self, "导出引擎 YAML | Export YAML", "rules.yaml", "YAML (*.yaml *.yml)"
         )
         if not path:
             return
         try:
             self.export_yaml(path)
         except OSError as exc:
-            QMessageBox.warning(self, "导出失败", str(exc))
+            QMessageBox.warning(self, "导出失败 | Export Failed", str(exc))
             return
         QMessageBox.information(
-            self, "完成", f"已导出 {len(self.rules())} 条规则到 {path}"
+            self,
+            "完成 | Done",
+            f"已导出 {len(self.rules())} 条规则到 {path} | Exported {len(self.rules())} rule(s) to {path}",
         )
