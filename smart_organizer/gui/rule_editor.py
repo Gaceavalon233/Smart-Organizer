@@ -20,7 +20,6 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QFileDialog,
     QGridLayout,
     QScrollArea,
     QStackedWidget,
@@ -32,6 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from gui.folder_picker import pick_folder
 from gui.page_style import button, divider, label
 from smart_organizer.core.rule_manager import (
     ACTION_LABELS_BI,
@@ -461,7 +461,7 @@ class RuleEditor(QWidget):
         self._emit_changed()
 
     def _browse_folder(self) -> None:
-        path = QFileDialog.getExistingDirectory(self, "选择要整理的文件夹 | Choose Folder")
+        path = pick_folder(self, "选择要整理的文件夹 | Choose Folder")
         if path:
             self.location_edit.setText(path.replace("\\", "/"))
 

@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QCheckBox,
-    QFileDialog,
     QTableWidget,
     QTableWidgetItem,
     QAbstractItemView,
@@ -22,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from core import scan_folder
 from core.models import FileInfo
+from gui.folder_picker import pick_folder
 
 #: 文件分类的中英显示（数据层仍用中文）
 _CATEGORY_BI = {
@@ -283,10 +283,10 @@ class ScanPage(QWidget):
     def _choose_dir(self) -> None:
         start = self.dir_edit.text().strip() or str(Path.home())
 
-        folder = QFileDialog.getExistingDirectory(
+        folder = pick_folder(
             self,
             "选择扫描目录 | Choose Folder",
-            start
+            start,
         )
 
         if folder:
