@@ -43,3 +43,6 @@ desktop.ini
 # 复制 config/ai_config.example.json 为 config/ai_config.json 后自行填写
 config/ai_config.json
 config/*.local.json
+
+# WorkBuddy 图片索引副产物（加图标时自动生成，无实际内容）
+*.miora
