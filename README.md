@@ -22,14 +22,17 @@ pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 
 > 用 `python.exe` 而不是 `pythonw.exe`，出报错才能在终端看见；确认没问题后想不开黑窗口，再换成 `pythonw.exe`。
 
-## 直接运行（分发版）
+## 直接运行（安装版）
 
-不想配置 Python 环境、只想使用软件时，用打包好的分发版：
+不想配置 Python 环境、只想使用软件时，用群主发的安装包 `Smart-Organizer-Setup-x64-1.1.0.exe`：
 
-1. 下载 `SmartOrganizer-可分发版.zip`，解压到任意目录。
-2. **不要只把 `SmartOrganizer.exe` 单独拖出来**——它和 `_internal/` 文件夹必须放在同一目录，缺少 `_internal/` 会启动失败。
-3. 双击 `SmartOrganizer.exe` 即可运行，无需安装 Python 或配置依赖。
-4. 若要用 AI 规则推荐，把 `config/ai_config.json`（含自己的 API Key）放到 `_internal/config/` 下；密钥文件不要提交到仓库。
+1. 双击安装包，一路点「下一步」；默认装到当前用户目录（`%LOCALAPPDATA%\Programs\Smart Organizer`），不需要管理员权限。
+2. 装完从桌面或开始菜单的「Smart Organizer」启动，无需安装 Python 或配置依赖。
+3. 卸载：设置 → 应用 → Smart Organizer。规则和历史记录在 `%APPDATA%\SmartOrganizer\`，卸载不会删。
+4. 首次启动若提示「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」（未购买数字签名证书，正常现象）。
+5. 若要用 AI 规则推荐，把 `config/ai_config.json`（含自己的 API Key）放到程序目录的 `config/` 下（绿色版为 `_internal/config/`）；密钥文件不要提交到仓库。
+
+开发用绿色版可跑 `scripts/build_exe.py` 生成到 `dist/SmartOrganizer/`，整个目录一起拷，缺 `_internal/` 会启动失败。
 
 ## 快速验证
 
