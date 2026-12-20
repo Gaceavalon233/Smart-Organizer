@@ -148,8 +148,15 @@ class RulePanel(QWidget):
 
     # ---------------- 给成员 A / B 的公开接口 ----------------
     def set_scan_context(self, files: list, folder: str) -> None:
-        """记录最近扫描的文件列表与目录（主窗口在扫描完成后调用）。"""
-        self._scanned_files = list(files or [])
+        """记录最近扫描的文件列表与目录（主窗口在扫描完成后调用）。
+
+        扫描页发过来的是带 ``.path`` 属性的文件信息对象，统一转成 ``Path``
+        再存，后面 ``suggest_rules`` / 命中实算都要真实路径。
+        """
+        self._scanned_files = [
+            Path(f.path) if hasattr(f, "path") else Path(str(f))
+            for f in (files or [])
+        ]
         self._scan_folder = str(folder or "")
         self.ai_suggest_btn.setToolTip(
             f"根据最近扫描的 {len(self._scanned_files)} 个文件推荐规则"
