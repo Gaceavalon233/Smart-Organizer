@@ -22,6 +22,15 @@ pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 
 > 用 `python.exe` 而不是 `pythonw.exe`，出报错才能在终端看见；确认没问题后想不开黑窗口，再换成 `pythonw.exe`。
 
+## 直接运行（分发版）
+
+不想配置 Python 环境、只想使用软件时，用打包好的分发版：
+
+1. 下载 `SmartOrganizer-可分发版.zip`，解压到任意目录。
+2. **不要只把 `SmartOrganizer.exe` 单独拖出来**——它和 `_internal/` 文件夹必须放在同一目录，缺少 `_internal/` 会启动失败。
+3. 双击 `SmartOrganizer.exe` 即可运行，无需安装 Python 或配置依赖。
+4. 若要用 AI 规则推荐，把 `config/ai_config.json`（含自己的 API Key）放到 `_internal/config/` 下；密钥文件不要提交到仓库。
+
 ## 快速验证
 
 ```bash
