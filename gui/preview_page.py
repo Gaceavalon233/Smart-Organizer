@@ -62,20 +62,28 @@ _TAG_COLORS = {
     "新增": "#1e8e3e",
     "覆盖": "#b45309",
     "跳过": "#6b7280",
+    "仅记录": "#2563eb",
 }
 #: 标签在界面上显示成双语，内部判定仍用纯中文键
-_TAG_DISPLAY = {"新增": "新增 | New", "覆盖": "覆盖 | Overwrite", "跳过": "跳过 | Skip"}
+_TAG_DISPLAY = {
+    "新增": "新增 | New",
+    "覆盖": "覆盖 | Overwrite",
+    "跳过": "跳过 | Skip",
+    "仅记录": "仅记录 | Log",
+}
 _SUMMARY_DISPLAY = {
     "计划操作": "计划操作 | Planned",
     "新增": "新增 | New",
     "覆盖": "覆盖 | Overwrite",
     "跳过": "跳过 | Skip",
+    "仅记录": "仅记录 | Log",
 }
 
 _ACTION_LABELS = {
     ActionType.MOVE: "移动 | Move",
     ActionType.COPY: "复制 | Copy",
     ActionType.DELETE: "删除 | Delete",
+    ActionType.ECHO: "仅记录 | Log",
 }
 
 _STATUS_LABELS = {
@@ -267,7 +275,7 @@ class PreviewPage(QWidget):
         row.setSpacing(28)
 
         self._summary_values: dict[str, QLabel] = {}
-        for name in ("计划操作", "新增", "覆盖", "跳过"):
+        for name in ("计划操作", "新增", "覆盖", "跳过", "仅记录"):
             cell = QVBoxLayout()
             cell.setSpacing(2)
 
@@ -588,6 +596,8 @@ class PreviewPage(QWidget):
     # 渲染
     # ------------------------------------------------------------------ #
     def _classify(self, action: PlannedAction) -> str:
+        if action.action_type is ActionType.ECHO:
+            return "仅记录"
         if action.status == ActionStatus.SKIPPED:
             return "跳过"
         if action.destination is not None and action.destination.exists():
@@ -595,7 +605,7 @@ class PreviewPage(QWidget):
         return "新增"
 
     def _classify_counts(self) -> dict[str, int]:
-        counts = {"新增": 0, "覆盖": 0, "跳过": 0}
+        counts = {"新增": 0, "覆盖": 0, "跳过": 0, "仅记录": 0}
         for action in self._actions:
             counts[self._classify(action)] += 1
         return counts
@@ -606,6 +616,7 @@ class PreviewPage(QWidget):
         self._summary_values["新增"].setText(str(counts["新增"]))
         self._summary_values["覆盖"].setText(str(counts["覆盖"]))
         self._summary_values["跳过"].setText(str(counts["跳过"]))
+        self._summary_values["仅记录"].setText(str(counts["仅记录"]))
 
     def _fill_table(
         self,
@@ -628,7 +639,11 @@ class PreviewPage(QWidget):
             destination = (
                 self._short_destination(action.destination)
                 if action.destination is not None
-                else "—（删除 | Delete）"
+                else (
+                    "—（删除 | Delete）"
+                    if action.action_type is ActionType.DELETE
+                    else "—"
+                )
             )
             full_destination = (
                 str(action.destination) if action.destination is not None else "—"
@@ -665,6 +680,8 @@ class PreviewPage(QWidget):
 
     @staticmethod
     def _describe(action: PlannedAction, tag: str) -> str:
+        if action.action_type is ActionType.ECHO:
+            return "仅记录，不改动文件 | Log only, no file change"
         if action.destination is None:
             return "移入回收站 | Move to trash"
         if action.destination.name != action.source.name:

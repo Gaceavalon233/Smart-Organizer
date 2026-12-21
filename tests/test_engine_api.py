@@ -493,3 +493,53 @@ def test_get_protected_dirs_returns_string_paths():
         assert path.parent != path
     # 去重
     assert len(dirs) == len(set(dirs))
+
+
+def test_echo_only_rule_shows_planned_actions(sandbox):
+    """仅记录（echo）规则也要进预览计划，标明命中文件但不改文件。"""
+    inbox, _ = sandbox
+    before = sorted(p.name for p in inbox.iterdir())
+    yaml_text = f"""
+rules:
+  - name: echo only
+    enabled: true
+    targets: files
+    locations: ['{inbox.as_posix()}']
+    subfolders: false
+    filters:
+      - extension: ['docx']
+    filter_mode: all
+    actions:
+      - echo:
+          msg: "命中: {{path}}"
+"""
+    actions = simulate_run(yaml_text)
+    assert len(actions) == 1
+    assert actions[0].action_type is ActionType.ECHO
+    assert actions[0].source.name == "物理实验报告.docx"
+    assert sorted(p.name for p in inbox.iterdir()) == before  # 模拟不动文件
+
+
+def test_echo_only_rule_shows_planned_actions(sandbox):
+    """仅记录（echo）规则也要进预览计划，标明命中文件但不改文件。"""
+    inbox, _ = sandbox
+    before = sorted(p.name for p in inbox.iterdir())
+    yaml_text = f"""
+rules:
+  - name: echo only
+    enabled: true
+    targets: files
+    locations: ['{inbox.as_posix()}']
+    subfolders: false
+    filters:
+      - extension: ['docx']
+    filter_mode: all
+    actions:
+      - echo:
+          msg: "命中: {{path}}"
+"""
+    actions = simulate_run(yaml_text)
+    assert len(actions) == 1
+    assert actions[0].action_type is ActionType.ECHO
+    assert actions[0].source.name == "物理实验报告.docx"
+    assert sorted(p.name for p in inbox.iterdir()) == before  # 模拟不动文件

@@ -112,9 +112,23 @@ class EventRecorder:
                 )
             return
 
+        if label == "echo" and path is not None:
+            # 仅记录动作：不碰文件，但每命中一个文件会发一条消息，
+            # 记成计划行让预览页能展示「哪些文件被命中」。
+            self.actions.append(
+                PlannedAction(
+                    action_type=ActionType.ECHO,
+                    source=Path(path),
+                    destination=None,
+                    status=ActionStatus.PENDING,
+                    message=msg,
+                )
+            )
+            return
+
         action_type = _ACTION_TYPE_MAP.get(label)
         if action_type is None or path is None:
-            return  # echo / shell / python 等动作不影响文件，忽略
+            return  # shell / python 等动作不影响文件，忽略
 
         self.actions.append(
             PlannedAction(

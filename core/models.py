@@ -14,6 +14,7 @@ class ActionType(str, Enum):
     MOVE = "move"        # 移动
     COPY = "copy"        # 复制
     DELETE = "delete"    # 删除（走回收站）
+    ECHO = "echo"        # 仅记录（不改动文件，只为在预览里看到命中）
 
 
 class ActionStatus(str, Enum):
