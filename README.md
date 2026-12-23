@@ -151,13 +151,13 @@ cd smart_organizer && ..\.venv\Scripts\python.exe -m unittest discover -s tests 
 
 | 成员 | 负责内容 |
 | --- | --- |
-| A | `core/` 引擎封装、接口定义、模拟预览管线、AI 推荐后端、代码审核与集成 |
-| B | 主窗口与导航、首页仪表盘、文件扫描页 |
-| C | 规则模块：规则编辑器、规则列表、YAML 生成与校验、智能推荐接入 |
-| D | SQLite 表设计、历史记录、重复文件检测 |
-| E | 整理预览页、结果页、测试、打包分发 |
+| 高艺铭 Gace（[@Gaceavalon233](https://github.com/Gaceavalon233)） | `core/` 引擎封装、接口定义、模拟预览管线、AI 推荐后端、代码审核与集成 |
+| 章泽锴 Zenith（[@1756132034-ai](https://github.com/1756132034-ai)） | 主窗口与导航、首页仪表盘、文件扫描页 |
+| 罗桢铁 Nicro（[@Nicro-somthing](https://github.com/Nicro-somthing)） | 规则模块：规则编辑器、规则列表、YAML 生成与校验、智能推荐接入 |
+| 李学飞 Sky（[@li-xue-fei](https://github.com/li-xue-fei)） | SQLite 表设计、历史记录、重复文件检测 |
+| 梁体瑞 Avada（[@Light-rain-ltr](https://github.com/Light-rain-ltr)） | 整理预览页、结果页、测试、打包分发 |
 
-> 整理预览页、打包分发、AI 推荐界面、双语与流程引导等由 A/B 在原分工基础上接手完成。
+> 整理预览页、打包分发、AI 推荐界面、双语与流程引导等由 Gace、Zenith 在原分工基础上接手完成。
 
 ## 相关文档
 
@@ -309,13 +309,13 @@ cd smart_organizer && ..\.venv\Scripts\python.exe -m unittest discover -s tests 
 
 | Member | Responsibilities |
 | --- | --- |
-| A | `core/` engine wrapper, APIs, simulation pipeline, AI advisor backend, code review and integration |
-| B | Main window and navigation, dashboard, file scan page |
-| C | Rules module: rule editor, rule list, YAML generation and validation, suggestion integration |
-| D | SQLite schema, history, duplicate detection |
-| E | Preview page, result views, tests, packaging |
+| 高艺铭 Gace ([@Gaceavalon233](https://github.com/Gaceavalon233)) | `core/` engine wrapper, APIs, simulation pipeline, AI advisor backend, code review and integration |
+| 章泽锴 Zenith ([@1756132034-ai](https://github.com/1756132034-ai)) | Main window and navigation, dashboard, file scan page |
+| 罗桢铁 Nicro ([@Nicro-somthing](https://github.com/Nicro-somthing)) | Rules module: rule editor, rule list, YAML generation and validation, suggestion integration |
+| 李学飞 Sky ([@li-xue-fei](https://github.com/li-xue-fei)) | SQLite schema, history, duplicate detection |
+| 梁体瑞 Avada ([@Light-rain-ltr](https://github.com/Light-rain-ltr)) | Preview page, result views, tests, packaging |
 
-> The preview page, packaging, AI suggestion UI, bilingual strings and workflow guidance were completed by A/B on top of the original division.
+> The preview page, packaging, AI suggestion UI, bilingual strings and workflow guidance were completed by Gace and Zenith on top of the original division.
 
 ## Related Docs
 
