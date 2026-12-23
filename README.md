@@ -151,13 +151,13 @@ cd smart_organizer && ..\.venv\Scripts\python.exe -m unittest discover -s tests 
 
 | 成员 | 负责内容 |
 | --- | --- |
-| Gace（[@Gaceavalon233](https://github.com/Gaceavalon233)） | `core/` 引擎封装、接口定义、模拟预览管线、AI 推荐后端、代码审核与集成 |
-| Zenith（[@1756132034-ai](https://github.com/1756132034-ai)） | 主窗口与导航、首页仪表盘、文件扫描页 |
-| Nicro（[@Nicro-somthing](https://github.com/Nicro-somthing)） | 规则模块：规则编辑器、规则列表、YAML 生成与校验、智能推荐接入 |
-| Sky（[@li-xue-fei](https://github.com/li-xue-fei)） | SQLite 表设计、历史记录、重复文件检测 |
-| Avada（[@Light-rain-ltr](https://github.com/Light-rain-ltr)） | 整理预览页、结果页、测试、打包分发 |
+| [@Gaceavalon233](https://github.com/Gaceavalon233) | `core/` 引擎封装、接口定义、模拟预览管线、AI 推荐后端、代码审核与集成 |
+| [@1756132034-ai](https://github.com/1756132034-ai) | 主窗口与导航、首页仪表盘、文件扫描页 |
+| [@Nicro-somthing](https://github.com/Nicro-somthing) | 规则模块：规则编辑器、规则列表、YAML 生成与校验、智能推荐接入 |
+| [@li-xue-fei](https://github.com/li-xue-fei) | SQLite 表设计、历史记录、重复文件检测 |
+| [@Light-rain-ltr](https://github.com/Light-rain-ltr) | 整理预览页、结果页、测试、打包分发 |
 
-> 整理预览页、打包分发、AI 推荐界面、双语与流程引导等由 Gace、Zenith 在原分工基础上接手完成。
+> 整理预览页、打包分发、AI 推荐界面、双语与流程引导等由 [@Gaceavalon233](https://github.com/Gaceavalon233) 和 [@1756132034-ai](https://github.com/1756132034-ai) 在原分工基础上接手完成。
 
 ## 相关文档
 
@@ -309,13 +309,13 @@ cd smart_organizer && ..\.venv\Scripts\python.exe -m unittest discover -s tests 
 
 | Member | Responsibilities |
 | --- | --- |
-| Gace ([@Gaceavalon233](https://github.com/Gaceavalon233)) | `core/` engine wrapper, APIs, simulation pipeline, AI advisor backend, code review and integration |
-| Zenith ([@1756132034-ai](https://github.com/1756132034-ai)) | Main window and navigation, dashboard, file scan page |
-| Nicro ([@Nicro-somthing](https://github.com/Nicro-somthing)) | Rules module: rule editor, rule list, YAML generation and validation, suggestion integration |
-| Sky ([@li-xue-fei](https://github.com/li-xue-fei)) | SQLite schema, history, duplicate detection |
-| Avada ([@Light-rain-ltr](https://github.com/Light-rain-ltr)) | Preview page, result views, tests, packaging |
+| [@Gaceavalon233](https://github.com/Gaceavalon233) | `core/` engine wrapper, APIs, simulation pipeline, AI advisor backend, code review and integration |
+| [@1756132034-ai](https://github.com/1756132034-ai) | Main window and navigation, dashboard, file scan page |
+| [@Nicro-somthing](https://github.com/Nicro-somthing) | Rules module: rule editor, rule list, YAML generation and validation, suggestion integration |
+| [@li-xue-fei](https://github.com/li-xue-fei) | SQLite schema, history, duplicate detection |
+| [@Light-rain-ltr](https://github.com/Light-rain-ltr) | Preview page, result views, tests, packaging |
 
-> The preview page, packaging, AI suggestion UI, bilingual strings and workflow guidance were completed by Gace and Zenith on top of the original division.
+> The preview page, packaging, AI suggestion UI, bilingual strings and workflow guidance were completed by [@Gaceavalon233](https://github.com/Gaceavalon233) and [@1756132034-ai](https://github.com/1756132034-ai) on top of the original division.
 
 ## Related Docs
 
