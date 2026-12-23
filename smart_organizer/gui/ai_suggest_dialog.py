@@ -59,14 +59,18 @@ class SuggestDialog(QDialog):
             "",
         )
         if fallback:
-            note = QLabel(f"大模型不可用，已自动降级为本地推荐：{fallback}")
+            note = QLabel(
+                "大模型不可用，已自动降级为本地推荐 | LLM unavailable, "
+                f"using local suggestions: {fallback}"
+            )
             note.setStyleSheet("color: #b45309; font-size: 12px; background: #fef6e4;"
                                " border: 1px solid #f3d9a4; border-radius: 6px; padding: 6px 10px;")
             note.setWordWrap(True)
             layout.addWidget(note)
 
         hint = label(
-            "点「采用并编辑」后，筛选条件会自动填进编辑器，只需补一个执行动作。",
+            "点「采用并编辑 | Use」后，筛选条件会自动填进编辑器，只需补一个执行动作。\n"
+            "Click \"Use\" to fill the filters into the editor — you only add an action.",
             "subtitle",
         )
         layout.addWidget(hint)

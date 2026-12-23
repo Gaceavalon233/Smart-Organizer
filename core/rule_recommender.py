@@ -221,7 +221,7 @@ def recommend_rules(
         confidence = round(ratio * _length_weight(token), 3)
         suggestions.append(
             {
-                "name": f"按「{token}」归类",
+                "name": f"按「{token}」归类 | Group by \"{token}\"",
                 "filter_config": {
                     "name": {"contains": [token], "case_sensitive": False}
                 },
@@ -230,7 +230,9 @@ def recommend_rules(
                 "confidence": confidence,
                 "reason": (
                     f"检测到 {len(matched)} 个文件名包含「{token}」，"
-                    f"占全部文件的 {ratio:.0%}"
+                    f"占全部文件的 {ratio:.0%} | "
+                    f"{len(matched)} files contain \"{token}\" "
+                    f"({ratio:.0%} of all files)"
                 ),
                 "source": "name",
             }
@@ -249,14 +251,15 @@ def recommend_rules(
             continue  # 全是同一种扩展名，按类型分没有意义
         suggestions.append(
             {
-                "name": f"按 {ext} 类型归类",
+                "name": f"按 {ext} 类型归类 | Group {ext} files",
                 "filter_config": {"extension": [ext.lstrip(".")]},
                 "matched_files": sorted(matched),
                 "matched_count": len(matched),
                 "confidence": round(ratio * 0.95, 3),
                 "reason": (
                     f"检测到 {len(matched)} 个 {ext} 文件，"
-                    f"占全部文件的 {ratio:.0%}"
+                    f"占全部文件的 {ratio:.0%} | "
+                    f"{len(matched)} {ext} files ({ratio:.0%} of all files)"
                 ),
                 "source": "extension",
             }

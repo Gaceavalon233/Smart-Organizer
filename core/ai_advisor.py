@@ -226,12 +226,15 @@ class MockAdvisor(BaseAdvisor):
         sample = [str(p) for p in list(files)[:3]]
         return [
             {
-                "name": "示例：整理报告类文件",
+                "name": "示例：整理报告类文件 | Sample: Reports",
                 "filter_config": {"name": {"contains": ["报告"], "case_sensitive": False}},
                 "matched_files": sample,
                 "matched_count": len(sample),
                 "confidence": 0.5,
-                "reason": "MockAdvisor 固定示例，仅用于界面联调，不代表真实推荐结果",
+                "reason": (
+                    "MockAdvisor 固定示例，仅用于界面联调，不代表真实推荐结果 | "
+                    "Fixed mock sample for UI testing only"
+                ),
                 "source": "mock",
             }
         ]
@@ -314,11 +317,12 @@ class OpenAIAdvisor(BaseAdvisor):
             f"{max_rules} 条整理规则，每条规则至少要命中 {min_support} 个文件。"
             "只输出 JSON 数组，不要解释，不要 Markdown 代码块。"
             "每个元素的字段："
-            '{"name": 规则名（中文）, '
+            '{"name": 规则名（中英双语，格式固定为 "中文 | English"，'
+            '例如 "照片文件 | Photos"）, '
             '"filter_config": {"name": {"contains": 关键字}} 或 '
             '{"extension": [扩展名]} , '
             '"confidence": 0~1 的小数, '
-            '"reason": 一句中文推荐理由}'
+            '"reason": 一句推荐理由（同样中英双语，格式 "中文 | English"）}'
         )
         user = "文件名列表：\n" + "\n".join(names)
         return [
@@ -362,7 +366,7 @@ class OpenAIAdvisor(BaseAdvisor):
                     "matched_files": [],
                     "matched_count": int(item.get("matched_count", 0) or 0),
                     "confidence": float(item.get("confidence", 0.5) or 0.5),
-                    "reason": str(item.get("reason", "由大模型推荐")),
+                    "reason": str(item.get("reason", "由大模型推荐 | Suggested by LLM")),
                     "source": "ai",
                 }
             )
